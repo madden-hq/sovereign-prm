@@ -169,7 +169,6 @@ export const PrmWorkspace = () => {
         {strategic && (
           <nav aria-label="PRM workspace" className="mt-5 flex flex-wrap gap-5">
             {[
-              ["Contacts", "/contacts"],
               ["Strategic pipeline", "/deals"],
               ["Intelligence", "/intelligence"],
               ["Dedupe Review", "/dedupe-review"],

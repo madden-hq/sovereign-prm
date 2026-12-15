@@ -46,7 +46,9 @@ test.describe("user adding a task", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
 
     await expect(page).toHaveTitle(/Atomic CRM|Sovereign PRM/);
-    await expect(page.getByText("Latest Activity")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Sovereign PRM", exact: true }),
+    ).toBeVisible();
 
     await menu.goToContacts();
     await page.waitForLoadState("networkidle");
@@ -87,15 +89,13 @@ test.describe("user adding a task", () => {
       );
       await menu.goToDashboard();
 
-      await expect(page.getByText("Upcoming Tasks")).toBeVisible();
       await expect(
-        page.getByText("Upcoming Tasks").locator("../.."),
-      ).toHaveText(/Follow up with Jane/);
-      await expect(
-        page.getByText("Follow up with Jane").locator(".."),
-      ).toHaveText(
-        "Call Follow up with Janedue 4/11/2026, 9:00:00 PM (Re: Jane Smith)",
-      );
+        page.getByRole("heading", { name: "Sovereign PRM", exact: true }),
+      ).toBeVisible();
+      // Persisted task remains reachable through the new relationship workspace.
+      await menu.goToContacts();
+      await page.getByText("Jane Smith").click();
+      await expect(page.getByText("Follow up with Jane")).toBeVisible();
     }
   });
 });

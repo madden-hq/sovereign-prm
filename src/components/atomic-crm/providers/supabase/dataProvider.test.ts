@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDataProvider } from "./dataProvider";
+import { cleanupContactForCreate } from "../../contacts/contactModel";
+import type { Contact } from "../../types";
 
 const rpc = vi.fn();
 const upload = vi.fn();
@@ -70,6 +72,34 @@ describe("contact avatar", () => {
     src: "data:image/png;base64,iVBORw0KGgo=",
     title: "ada.png",
     rawFile: new File(["picture"], "ada.png", { type: "image/png" }),
+  });
+
+  it("sends empty contact arrays compatible with the reviewed non-null contract", async () => {
+    await getDataProvider().create("contacts", {
+      data: cleanupContactForCreate({
+        first_name: "Synthetic",
+        email_jsonb: [{ email: null, type: null }],
+        phone_jsonb: [{ number: null, type: null }],
+      } as unknown as Contact),
+    });
+    expect(savedContact()).toMatchObject({
+      first_name: "Synthetic",
+      email_jsonb: [],
+      phone_jsonb: [],
+    });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it("clears existing contact arrays without sending prohibited null values", async () => {
+    await getDataProvider().update("contacts", {
+      id: 1,
+      data: { email_jsonb: null, phone_jsonb: null },
+      previousData: {
+        id: 1,
+        email_jsonb: [{ email: "synthetic@prm.example" }],
+      },
+    });
+    expect(savedContact()).toEqual({ email_jsonb: [], phone_jsonb: [] });
   });
 
   it("omits upload fields on creation without touching storage", async () => {

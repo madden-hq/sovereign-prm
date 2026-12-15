@@ -55,7 +55,7 @@ const patPayload = (
   ) {
     return forbidden();
   }
-  return Object.fromEntries(
+  const payload = Object.fromEntries(
     table.columns
       .filter(
         (column) =>
@@ -64,6 +64,15 @@ const patPayload = (
       .filter((column) => Object.hasOwn(data, column.name))
       .map((column) => [column.name, data[column.name]]),
   );
+  // Upstream forms represent an emptied multi-value input as null. PRM's
+  // reviewed contact contract stores empty JSON arrays instead.
+  if (resource === "contacts") {
+    for (const column of ["email_jsonb", "phone_jsonb"]) {
+      if (Object.hasOwn(payload, column) && payload[column] === null)
+        payload[column] = [];
+    }
+  }
+  return payload;
 };
 
 const getBaseDataProvider = (): DataProvider => {
