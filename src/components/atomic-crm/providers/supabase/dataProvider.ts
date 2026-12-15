@@ -19,46 +19,102 @@ import type {
   SignUpData,
 } from "../../types";
 import type { ConfigurationContextValue } from "../../root/ConfigurationContext";
-import { ATTACHMENTS_BUCKET } from "../commons/attachments";
+import columnContract from "../../../../../docs/PRM-COLUMN-CONTRACT.json";
 import { config } from "../../root/config";
 import { getIsInitialized } from "./authProvider";
 import { searchDealCategories } from "./searchDealCategories";
 import { getSupabaseClient } from "./supabase";
 
-const getBaseDataProvider = () =>
-  supabaseDataProvider({
+const forbidden = (): never => {
+  throw new HttpError("This operation is not permitted in PRM", 403);
+};
+
+const patPayload = (
+  resource: string,
+  data: Record<string, unknown>,
+  operation: "insert" | "update",
+) => {
+  const tables: Record<
+    string,
+    {
+      writer: string;
+      columns: {
+        name: string;
+        writer: string;
+        insert: string;
+        update: string;
+      }[];
+    }
+  > = columnContract.tables;
+  const table = Object.hasOwn(tables, resource) ? tables[resource] : undefined;
+  if (
+    !table ||
+    table.writer !== "pat" ||
+    resource === "dedupe_decisions" ||
+    resource === "dismissed_paths"
+  ) {
+    return forbidden();
+  }
+  const payload = Object.fromEntries(
+    table.columns
+      .filter(
+        (column) =>
+          column.writer === "pat" && column[operation] === "owner_only",
+      )
+      .filter((column) => Object.hasOwn(data, column.name))
+      .map((column) => [column.name, data[column.name]]),
+  );
+  // Upstream forms represent an emptied multi-value input as null. PRM's
+  // reviewed contact contract stores empty JSON arrays instead.
+  if (resource === "contacts") {
+    for (const column of ["email_jsonb", "phone_jsonb"]) {
+      if (Object.hasOwn(payload, column) && payload[column] === null)
+        payload[column] = [];
+    }
+  }
+  return payload;
+};
+
+const getBaseDataProvider = (): DataProvider => {
+  const provider = supabaseDataProvider({
     instanceUrl: config.supabaseUrl!,
     apiKey: config.supabasePublishableKey!,
     supabaseClient: getSupabaseClient(),
+    schema: () => "prm",
     sortOrder: "asc,desc.nullslast" as any,
   });
+  return {
+    ...provider,
+    create: (resource, params) =>
+      provider.create(resource, {
+        ...params,
+        data: patPayload(resource, params.data, "insert"),
+      }),
+    update: (resource, params) =>
+      provider.update(resource, {
+        ...params,
+        data: patPayload(resource, params.data, "update"),
+      }),
+    updateMany: (resource, params) =>
+      provider.updateMany(resource, {
+        ...params,
+        data: patPayload(resource, params.data, "update"),
+      }),
+    delete: async () => forbidden(),
+    deleteMany: async () => forbidden(),
+  } satisfies DataProvider;
+};
 
 const processCompanyLogo = async (params: any) => {
-  const logo = params.data.logo;
-
-  if (logo?.rawFile instanceof File) {
-    await uploadToBucket(logo);
-  }
-
-  return {
-    ...params,
-    data: {
-      ...params.data,
-      logo,
-    },
-  };
+  const { logo: _logo, ...data } = params.data;
+  return { ...params, data };
 };
 
 const processContactAvatar = async <T extends { data: any }>(
   params: T,
 ): Promise<T> => {
-  const avatar = params.data.avatar;
-
-  if (avatar?.rawFile instanceof File) {
-    await uploadToBucket(avatar);
-  }
-
-  return params;
+  const { avatar: _avatar, ...data } = params.data;
+  return { ...params, data };
 };
 
 const getDataProviderWithCustomMethods = () => {
@@ -67,6 +123,16 @@ const getDataProviderWithCustomMethods = () => {
   return {
     ...baseDataProvider,
     async getList(resource: string, params: GetListParams) {
+      if (resource === "personal_contacts") {
+        // Bypass contacts_summary: Presence must not fetch the Engine join.
+        return baseDataProvider.getList("contacts", {
+          ...params,
+          filter: {
+            ...params.filter,
+            "classification@in": "(family,friend)",
+          },
+        });
+      }
       if (resource === "companies") {
         return baseDataProvider.getList("companies_summary", params);
       }
@@ -104,122 +170,22 @@ const getDataProviderWithCustomMethods = () => {
       return baseDataProvider.getOne(resource, params);
     },
 
-    async signUp({ email, password, first_name, last_name }: SignUpData) {
-      const response = await getSupabaseClient().auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            first_name,
-            last_name,
-          },
-        },
-      });
-
-      if (!response.data?.user || response.error) {
-        console.error("signUp.error", response.error);
-        throw new Error(response?.error?.message || "Failed to create account");
-      }
-
-      // Update the is initialized cache
-      (getIsInitialized as any)._is_initialized_cache = true;
-
-      return {
-        id: response.data.user.id,
-        email,
-        password,
-      };
+    async signUp(
+      _data: SignUpData,
+    ): Promise<{ id: string; email: string; password: string }> {
+      return forbidden();
     },
-    async salesCreate(body: SalesFormData) {
-      const { data, error } = await getSupabaseClient().functions.invoke<{
-        data: Sale;
-      }>("users", {
-        method: "POST",
-        body,
-      });
-
-      if (!data || error) {
-        console.error("salesCreate.error", error);
-        const errorDetails = await (async () => {
-          try {
-            return (await error?.context?.json()) ?? {};
-          } catch {
-            return {};
-          }
-        })();
-        throw Object.assign(
-          new Error(errorDetails?.message || "Failed to create the user"),
-          { code: errorDetails?.code, email: errorDetails?.email },
-        );
-      }
-
-      return data.data;
+    async salesCreate(_body: SalesFormData): Promise<Sale> {
+      return forbidden();
     },
     async salesUpdate(
-      id: Identifier,
-      data: Partial<Omit<SalesFormData, "password">>,
-    ) {
-      const {
-        email,
-        secondary_emails,
-        first_name,
-        last_name,
-        administrator,
-        avatar,
-        disabled,
-      } = data;
-
-      const { data: updatedData, error } =
-        await getSupabaseClient().functions.invoke<{
-          data: Sale;
-        }>("users", {
-          method: "PATCH",
-          body: {
-            sales_id: id,
-            email,
-            secondary_emails,
-            first_name,
-            last_name,
-            administrator,
-            disabled,
-            avatar,
-          },
-        });
-
-      if (!updatedData || error) {
-        console.error("salesUpdate.error", error);
-        const errorDetails = await (async () => {
-          try {
-            return (await error?.context?.json()) ?? {};
-          } catch {
-            return {};
-          }
-        })();
-        throw Object.assign(
-          new Error(
-            errorDetails?.message || "Failed to update account manager",
-          ),
-          { code: errorDetails?.code, email: errorDetails?.email },
-        );
-      }
-
-      return updatedData.data;
+      _id: Identifier,
+      _data: Partial<Omit<SalesFormData, "password">>,
+    ): Promise<Sale> {
+      return forbidden();
     },
-    async updatePassword(id: Identifier) {
-      const { data: passwordUpdated, error } =
-        await getSupabaseClient().functions.invoke<boolean>("update_password", {
-          method: "PATCH",
-          body: {
-            sales_id: id,
-          },
-        });
-
-      if (!passwordUpdated || error) {
-        console.error("update_password.error", error);
-        throw new Error("Failed to update password");
-      }
-
-      return passwordUpdated;
+    async updatePassword(_id: Identifier): Promise<boolean> {
+      return forbidden();
     },
     async unarchiveDeal(deal: Deal) {
       // get all deals where stage is the same as the deal to unarchive
@@ -254,32 +220,42 @@ const getDataProviderWithCustomMethods = () => {
       resources: readonly SearchResourceName[],
       maxResults: number,
     ): Promise<SearchResult[]> {
-      const { data, error, status } = await getSupabaseClient().rpc(
-        "global_search",
-        { query, resources, max_results: maxResults },
+      // The RPC caps the complete response, while the UI budgets each group.
+      // Query each distinct allowed resource so notes cannot starve contacts.
+      const allowed: SearchResourceName[] = [
+        "contacts",
+        "companies",
+        "deals",
+        "tasks",
+        "contact_notes",
+        "deal_notes",
+      ];
+      const limit = Math.max(
+        1,
+        Math.min(Number.isFinite(maxResults) ? Math.trunc(maxResults) : 10, 50),
       );
-      if (error) {
-        console.error("global_search.error", error);
-        // the status lets authProvider.checkError log out an expired session
-        throw new HttpError("Failed to search", status, error);
-      }
-      return data ?? [];
+      const groups = await Promise.all(
+        allowed
+          .filter((resource) => resources.includes(resource))
+          .map(async (resource) => {
+            const { data, error, status } = await getSupabaseClient().rpc(
+              "global_search",
+              { query, resources: [resource], max_results: limit },
+            );
+            if (error) {
+              // Reject the whole search so expired sessions still log out.
+              throw new HttpError("Failed to search", status, error);
+            }
+            return (data ?? []) as SearchResult[];
+          }),
+      );
+      return groups.flat();
     },
-    async mergeContacts(sourceId: Identifier, targetId: Identifier) {
-      const { data, error } = await getSupabaseClient().functions.invoke(
-        "merge_contacts",
-        {
-          method: "POST",
-          body: { loserId: sourceId, winnerId: targetId },
-        },
-      );
-
-      if (error) {
-        console.error("merge_contacts.error", error);
-        throw new Error("Failed to merge contacts");
-      }
-
-      return data;
+    async mergeContacts(
+      _sourceId: Identifier,
+      _targetId: Identifier,
+    ): Promise<void> {
+      return forbidden();
     },
     async getConfiguration(): Promise<ConfigurationContextValue> {
       const { data } = await baseDataProvider.getOne("configuration", {
@@ -288,14 +264,9 @@ const getDataProviderWithCustomMethods = () => {
       return (data?.config as ConfigurationContextValue) ?? {};
     },
     async updateConfiguration(
-      config: ConfigurationContextValue,
+      _config: ConfigurationContextValue,
     ): Promise<ConfigurationContextValue> {
-      const { data } = await baseDataProvider.update("configuration", {
-        id: 1,
-        data: { config },
-        previousData: { id: 1 },
-      });
-      return data.config as ConfigurationContextValue;
+      return forbidden();
     },
   } satisfies DataProvider;
 };
@@ -328,23 +299,15 @@ const lifeCycleCallbacks: ResourceCallbacks[] = [
   {
     resource: "contact_notes",
     beforeSave: async (data: ContactNote, _, __) => {
-      if (data.attachments) {
-        data.attachments = await Promise.all(
-          data.attachments.map((fi) => uploadToBucket(fi)),
-        );
-      }
-      return data;
+      const { attachments: _attachments, ...payload } = data;
+      return payload;
     },
   },
   {
     resource: "deal_notes",
     beforeSave: async (data: DealNote, _, __) => {
-      if (data.attachments) {
-        data.attachments = await Promise.all(
-          data.attachments.map((fi) => uploadToBucket(fi)),
-        );
-      }
-      return data;
+      const { attachments: _attachments, ...payload } = data;
+      return payload;
     },
   },
   {
@@ -387,17 +350,7 @@ const lifeCycleCallbacks: ResourceCallbacks[] = [
         "state_abbr",
       ])(params);
     },
-    beforeCreate: async (params) => {
-      const createParams = await processCompanyLogo(params);
-
-      return {
-        ...createParams,
-        data: {
-          created_at: new Date().toISOString(),
-          ...createParams.data,
-        },
-      };
-    },
+    beforeCreate: processCompanyLogo,
     beforeUpdate: async (params) => {
       return await processCompanyLogo(params);
     },
@@ -472,63 +425,4 @@ const applyFullTextSearch = (columns: string[]) => (params: GetListParams) => {
   };
 };
 
-const uploadToBucket = async (fi: RAFile) => {
-  if (!fi.src.startsWith("blob:") && !fi.src.startsWith("data:")) {
-    // Sign URL check if path exists in the bucket
-    if (fi.path) {
-      const { error } = await getSupabaseClient()
-        .storage.from(ATTACHMENTS_BUCKET)
-        .createSignedUrl(fi.path, 60);
-
-      if (!error) {
-        return fi;
-      }
-    }
-  }
-
-  const dataContent = fi.src
-    ? await fetch(fi.src)
-        .then((res) => {
-          if (res.status !== 200) {
-            return null;
-          }
-          return res.blob();
-        })
-        .catch(() => null)
-    : fi.rawFile;
-
-  if (dataContent == null) {
-    // We weren't able to download the file from its src (e.g. user must be signed in on another website to access it)
-    // or the file has no content (not probable)
-    // In that case, just return it as is: when trying to download it, users should be redirected to the other website
-    // and see they need to be signed in. It will then be their responsibility to upload the file back to the note.
-    return fi;
-  }
-
-  const file = fi.rawFile;
-  const fileParts = file.name.split(".");
-  const fileExt = fileParts.length > 1 ? `.${file.name.split(".").pop()}` : "";
-  const fileName = `${Math.random()}${fileExt}`;
-  const filePath = `${fileName}`;
-  const { error: uploadError } = await getSupabaseClient()
-    .storage.from(ATTACHMENTS_BUCKET)
-    .upload(filePath, dataContent);
-
-  if (uploadError) {
-    console.error("uploadError", uploadError);
-    throw new Error("Failed to upload attachment");
-  }
-
-  const { data } = getSupabaseClient()
-    .storage.from(ATTACHMENTS_BUCKET)
-    .getPublicUrl(filePath);
-
-  fi.path = filePath;
-  fi.src = data.publicUrl;
-
-  // save MIME type
-  const mimeType = file.type;
-  fi.type = mimeType;
-
-  return fi;
-};
+const uploadToBucket = async (_fi: RAFile): Promise<RAFile> => forbidden();

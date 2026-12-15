@@ -9,7 +9,14 @@ const { signOut, select } = vi.hoisted(() => ({
 
 vi.mock("./supabase", () => ({
   getSupabaseClient: () => ({
-    auth: { signOut },
+    auth: {
+      signOut,
+      getSession: async () => ({
+        data: { session: { user: { id: "synthetic" } } },
+        error: null,
+      }),
+    },
+    rpc: async () => ({ data: null, error: null }),
     from: () => ({ select }),
   }),
 }));
@@ -42,12 +49,11 @@ describe("Supabase session isolation", () => {
     expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
   });
 
-  it("preserves other sessions when redirecting an uninitialized CRM to signup", async () => {
-    await expect(getAuthProvider().checkAuth({})).rejects.toEqual({
-      redirectTo: "/sign-up",
-      message: false,
+  it("rejects an unrelated session without signup or global signout", async () => {
+    await expect(getAuthProvider().checkAuth({})).rejects.toMatchObject({
+      status: 403,
+      redirectTo: "/login",
     });
-
-    expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+    expect(signOut).not.toHaveBeenCalled();
   });
 });

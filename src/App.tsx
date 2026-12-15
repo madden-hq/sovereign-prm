@@ -1,3 +1,4 @@
+import { PrmWorkspace } from "@/components/atomic-crm/prm/PrmWorkspace";
 import { CRM } from "@/components/atomic-crm/root/CRM";
 
 /**
@@ -31,6 +32,6 @@ import { CRM } from "@/components/atomic-crm/root/CRM";
  *    />
  * );
  */
-const App = () => <CRM />;
+const App = () => <CRM dashboard={PrmWorkspace} disableTelemetry />;
 
 export default App;

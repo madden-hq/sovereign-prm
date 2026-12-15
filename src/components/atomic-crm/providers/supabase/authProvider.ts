@@ -1,28 +1,58 @@
 import type { AuthProvider } from "ra-core";
 import { supabaseAuthProvider } from "ra-supabase-core";
 
-import { canAccess } from "../commons/canAccess";
 import { getSupabaseClient } from "./supabase";
 
-const getBaseAuthProvider = () =>
-  supabaseAuthProvider(getSupabaseClient(), {
-    getIdentity: async () => {
-      const sale = await getSale();
-
-      if (sale == null) {
-        throw new Error();
-      }
-
-      return {
-        id: sale.id,
-        fullName: `${sale.first_name} ${sale.last_name}`,
-        avatar: sale.avatar?.src,
-      };
+const accessDenied = () =>
+  Object.assign(
+    new Error("Access denied. Sign in with the trusted PRM account."),
+    {
+      status: 403,
+      redirectTo: "/login",
     },
-  });
+  );
 
-// To speed up checks, we cache the initialization state
-// and the current sale in the local storage. They are cleared on logout.
+async function requirePat() {
+  try {
+    const { data, error } = await getSupabaseClient().rpc("current_capability");
+    if (error || data !== "pat") {
+      throw accessDenied();
+    }
+  } catch {
+    throw accessDenied();
+  }
+}
+
+const getIdentity = async () => {
+  await requirePat();
+  const client = getSupabaseClient();
+  const { data: dataSession, error: errorSession } =
+    await client.auth.getSession();
+  const user = dataSession?.session?.user;
+  if (errorSession || !user) {
+    throw accessDenied();
+  }
+
+  // Use the browser SDK schema binding; never authorize from cached sales metadata.
+  const { data: sale, error } = await client
+    .from("sales")
+    .select("id, first_name, last_name")
+    .match({ user_id: user.id })
+    .single();
+  if (error || !sale || typeof sale.id !== "number") {
+    throw accessDenied();
+  }
+
+  return {
+    id: sale.id,
+    fullName: `${sale.first_name ?? ""} ${sale.last_name ?? ""}`.trim(),
+  };
+};
+
+const getBaseAuthProvider = () =>
+  supabaseAuthProvider(getSupabaseClient(), { getIdentity });
+
+// Clear legacy auth caches on logout; neither is used for authorization.
 const IS_INITIALIZED_CACHE_KEY = "RaStore.auth.is_initialized";
 const CURRENT_SALE_CACHE_KEY = "RaStore.auth.current_sale";
 
@@ -34,53 +64,29 @@ function getLocalStorage(): Storage | null {
 }
 
 export async function getIsInitialized() {
-  const storage = getLocalStorage();
-  const cachedValue = storage?.getItem(IS_INITIALIZED_CACHE_KEY);
-  if (cachedValue != null) {
-    return cachedValue === "true";
-  }
-
-  const { data } = await getSupabaseClient()
-    .from("init_state")
-    .select("is_initialized");
-  const isInitialized = data?.at(0)?.is_initialized > 0;
-
-  if (isInitialized) {
-    storage?.setItem(IS_INITIALIZED_CACHE_KEY, "true");
-  }
-
-  return isInitialized;
+  // PRM identities are provisioned through controlled bootstrap.
+  return true;
 }
 
-const getSale = async () => {
-  const storage = getLocalStorage();
-  const cachedValue = storage?.getItem(CURRENT_SALE_CACHE_KEY);
-  if (cachedValue != null) {
-    return JSON.parse(cachedValue);
-  }
-
-  const { data: dataSession, error: errorSession } =
-    await getSupabaseClient().auth.getSession();
-
-  // Shouldn't happen after login but just in case
-  if (dataSession?.session?.user == null || errorSession) {
-    return undefined;
-  }
-
-  const { data: dataSale, error: errorSale } = await getSupabaseClient()
-    .from("sales")
-    .select("id, first_name, last_name, avatar, administrator")
-    .match({ user_id: dataSession?.session?.user.id })
-    .single();
-
-  // Shouldn't happen either as all users are sales but just in case
-  if (dataSale == null || errorSale) {
-    return undefined;
-  }
-
-  storage?.setItem(CURRENT_SALE_CACHE_KEY, JSON.stringify(dataSale));
-  return dataSale;
-};
+const writableResources = new Set([
+  "contacts",
+  "companies",
+  "deals",
+  "tasks",
+  "tags",
+  "contact_notes",
+  "deal_notes",
+]);
+const readActions = new Set([
+  "list",
+  "show",
+  "read",
+  "getList",
+  "getOne",
+  "getMany",
+  "getManyReference",
+]);
+const writeActions = new Set(["create", "edit", "update", "updateMany"]);
 
 function clearCache() {
   const storage = getLocalStorage();
@@ -92,17 +98,23 @@ export const getAuthProvider = (): AuthProvider => {
   const baseAuthProvider = getBaseAuthProvider();
   return {
     ...baseAuthProvider,
+    // PRM authorizes through canAccess/current_capability. The inherited
+    // optional permissions query has no permission reader and resets during
+    // anonymous logout, repeatedly remounting the redirect before login settles.
+    getPermissions: undefined,
     login: async (params) => {
-      if (params.ssoDomain) {
-        const { error } = await getSupabaseClient().auth.signInWithSSO({
-          domain: params.ssoDomain,
+      await baseAuthProvider.login(params);
+      try {
+        await requirePat();
+      } catch (denial) {
+        const { error } = await getSupabaseClient().auth.signOut({
+          scope: "local",
         });
         if (error) {
           throw error;
         }
-        return;
+        throw denial;
       }
-      return baseAuthProvider.login(params);
     },
     logout: async () => {
       clearCache();
@@ -115,52 +127,25 @@ export const getAuthProvider = (): AuthProvider => {
       }
     },
     checkAuth: async (params) => {
-      // Users are on the set-password page, nothing to do
-      if (
-        window.location.pathname === "/set-password" ||
-        window.location.hash.includes("#/set-password")
-      ) {
-        return;
-      }
-      // Users are on the forgot-password page, nothing to do
-      if (
-        window.location.pathname === "/forgot-password" ||
-        window.location.hash.includes("#/forgot-password")
-      ) {
-        return;
-      }
-      // Users are on the sign-up page, nothing to do
-      if (
-        window.location.pathname === "/sign-up" ||
-        window.location.hash.includes("#/sign-up")
-      ) {
-        return;
-      }
-
-      const isInitialized = await getIsInitialized();
-
-      if (!isInitialized) {
-        await getSupabaseClient().auth.signOut({ scope: "local" });
-        throw {
-          redirectTo: "/sign-up",
-          message: false,
-        };
-      }
-
-      return baseAuthProvider.checkAuth(params);
+      await baseAuthProvider.checkAuth(params);
+      await requirePat();
     },
-    canAccess: async (params) => {
-      const isInitialized = await getIsInitialized();
-      if (!isInitialized) return false;
-
-      // Get the current user
-      const sale = await getSale();
-      if (sale == null) return false;
-
-      // Compute access rights from the sale role
-      const role = sale.administrator ? "admin" : "user";
-      return canAccess(role, params);
+    canAccess: async ({ resource, action }) => {
+      await requirePat();
+      if (
+        resource === "sales" ||
+        resource === "configuration" ||
+        action === "delete" ||
+        action === "deleteMany"
+      ) {
+        return false;
+      }
+      if (readActions.has(action)) {
+        return true;
+      }
+      return writableResources.has(resource) && writeActions.has(action);
     },
+    getIdentity,
     getAuthorizationDetails(authorizationId: string) {
       return getSupabaseClient().auth.oauth.getAuthorizationDetails(
         authorizationId,

@@ -33,9 +33,20 @@ async function main() {
   if (process.env.CI !== "true" || process.env.GITHUB_ACTIONS !== "true") {
     throw new Error("Requires CI=true and GITHUB_ACTIONS=true");
   }
+  const args = process.argv.slice(2);
+  const targetName =
+    args.length === 0
+      ? ".supabase-prm-tests"
+      : args[0]?.slice("--target=".length);
+  if (
+    args.length > 1 ||
+    (args.length === 1 && !args[0].startsWith("--target=")) ||
+    ![".supabase-prm-tests", ".supabase-e2e"].includes(targetName)
+  )
+    throw new Error("Target must be .supabase-prm-tests or .supabase-e2e");
   const repo = fileURLToPath(new URL("../", import.meta.url));
   const source = join(repo, "supabase");
-  const target = join(repo, ".supabase-prm-tests");
+  const target = join(repo, targetName);
   await requireDirectory(source);
   try {
     await lstat(target);
@@ -108,6 +119,15 @@ SELECT * FROM finish();
 ROLLBACK;
 `),
   ]);
+  // The e2e SDK uses the repository's published synthetic signing key.
+  let signingKeys;
+  if (targetName === ".supabase-e2e") {
+    const keyPath = join(source, "signing_keys.json");
+    const keyStat = await lstat(keyPath);
+    if (!keyStat.isFile() || keyStat.isSymbolicLink())
+      throw new Error("Expected regular CI signing_keys.json without symlinks");
+    signingKeys = await readFile(keyPath);
+  }
   const original = await readFile(configPath, "utf8");
   let section = "";
   let sawProject = false;
@@ -125,6 +145,10 @@ ROLLBACK;
     )
       continue;
     if (/^\s*signing_keys_path\s*=/.test(line)) continue;
+    if (header && section === "auth" && signingKeys !== undefined) {
+      lines.push(line, 'signing_keys_path = "./signing_keys.json"');
+      continue;
+    }
     if (section === "" && /^\s*project_id\s*=/.test(line)) {
       line = 'project_id = "sovereign-prm-ci"';
       sawProject = true;
@@ -139,7 +163,14 @@ ROLLBACK;
     }
     if (section === "db" && /^\s*major_version\s*=/.test(line))
       line = "major_version = 17";
-    if (/^\s*enable_signup\s*=/.test(line)) line = "enable_signup = false";
+    // The top-level switch denies new accounts. The email switch enables
+    // the provider itself: disabling it also rejects existing-user login.
+    if (section === "auth" && /^\s*enable_signup\s*=/.test(line))
+      line = "enable_signup = false";
+    if (section === "auth.email" && /^\s*enable_signup\s*=/.test(line))
+      line = "enable_signup = true";
+    if (section === "auth.sms" && /^\s*enable_signup\s*=/.test(line))
+      line = "enable_signup = false";
     lines.push(line);
   }
   if (!sawProject || !sawSchemas)
@@ -151,6 +182,10 @@ ROLLBACK;
   const staged = join(target, "supabase");
   await mkdir(staged);
   await writeFile(join(staged, "config.toml"), config, { flag: "wx" });
+  if (signingKeys !== undefined)
+    await writeFile(join(staged, "signing_keys.json"), signingKeys, {
+      flag: "wx",
+    });
   for (const [folder, files] of [
     ["migrations", migrations],
     ["tests", tests],

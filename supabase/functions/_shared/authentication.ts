@@ -65,7 +65,16 @@ export const UserMiddleware = async (
     const localClient = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SB_PUBLISHABLE_KEY") ?? "",
-      { global: { headers: { Authorization: authHeader } } },
+      {
+        db: { schema: "prm" },
+        global: {
+          headers: {
+            Authorization: authHeader,
+            "Accept-Profile": "prm",
+            "Content-Profile": "prm",
+          },
+        },
+      },
     );
 
     const { data, error: authError } = await localClient.auth.getUser();

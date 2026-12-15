@@ -1,52 +1,52 @@
 import { createClient } from "@supabase/supabase-js";
 import { test, expect } from "./fixtures";
 
-test("only the first user can sign up", async ({ createUser }) => {
-  await createUser({ email: "john@doe.com", password: "password" });
-
-  const supabase = createClient(
-    process.env.VITE_SUPABASE_URL ?? "http://127.0.0.1:54341",
+test("SDK signup is denied with an empty PRM registry", async () => {
+  const sdk = createClient(
+    process.env.VITE_SUPABASE_URL!,
     process.env.VITE_SB_PUBLISHABLE_KEY!,
-    { auth: { persistSession: false } },
+    {
+      db: { schema: "prm" },
+      auth: { persistSession: false, autoRefreshToken: false },
+    },
   );
-  const { error } = await supabase.auth.signUp({
-    email: "jane@doe.com",
-    password: "password",
+  const { data, error } = await sdk.auth.signUp({
+    email: "signup-denied@prm.example",
+    password: "synthetic-password",
   });
-
   expect(error).not.toBeNull();
+  expect(error?.code).toBe("signup_disabled");
+  expect(data.user).toBeNull();
+  expect(data.session).toBeNull();
 });
 
-test("an administrator can still create users", async ({
+test("Pat cannot access signup or administrator creation", async ({
   page,
-  isMobile,
   createSales,
 }) => {
-  test.skip(isMobile, "User management is only available on desktop");
-
   await createSales({
-    administrator: true,
     email: "john@doe.com",
+    password: "password",
     first_name: "John",
     last_name: "Doe",
-    password: "password",
   });
-
   await page.goto("/");
   await page.getByLabel("Email").fill("john@doe.com");
   await page.getByLabel("Password").fill("password");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
-
-  await page.goto("/#/sales");
-  await page.getByRole("link", { name: "New user" }).click();
-  await page.getByLabel("First name").fill("Marie");
-  await page.getByLabel("Last name").fill("Curie");
-  await page.getByLabel("Email").fill("marie@curie.com");
-  await page.getByRole("button", { name: "Save" }).click();
-
-  await expect(page.getByText(/^User created/)).toBeVisible();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("cell", { name: "marie@curie.com" }),
+    page.getByRole("link", { name: "Dashboard", exact: true }),
   ).toBeVisible();
+  for (const route of ["/#/sign-up", "/#/sales"]) {
+    await page.goto(route);
+    await page.waitForLoadState("networkidle");
+    await expect(
+      page.getByRole("button", { name: /Create account|New user|Sign up/i }),
+    ).toBeHidden();
+    await expect(
+      page.getByRole("link", { name: /Create account|New user|Sign up/i }),
+    ).toBeHidden();
+    await expect(page.getByLabel("First name")).toBeHidden();
+    await expect(page.getByLabel("Password", { exact: true })).toBeHidden();
+  }
 });

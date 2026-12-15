@@ -60,21 +60,8 @@ stop-supabase: ## stop local supabase
 
 stop: stop-supabase ## stop the stack locally
 
-start-supabase-e2e: ## start a separate supabase instance for e2e (fresh DB every run)
-	@npx supabase stop --workdir .supabase-e2e --no-backup 2>/dev/null || true
-	rm -rf .supabase-e2e/supabase
-	mkdir -p .supabase-e2e/supabase
-	cp supabase/config.e2e.toml .supabase-e2e/supabase/config.toml
-	cp -r supabase/migrations .supabase-e2e/supabase/migrations
-	cp -r supabase/schemas .supabase-e2e/supabase/schemas
-	cp -r supabase/functions .supabase-e2e/supabase/functions
-	# Edge functions reject JWTs whose issuer differs from SB_JWT_ISSUER. functions/.env sets it
-	# for the dev instance (port 54321), but e2e JWTs are issued by the e2e API (port 54341, see
-	# config.e2e.toml), so rewrite it to that port. Keep both ports in sync.
-	sed 's|^SB_JWT_ISSUER=.*|SB_JWT_ISSUER=http://127.0.0.1:54341/auth/v1|' supabase/functions/.env > .supabase-e2e/supabase/functions/.env
-	cp -r supabase/templates .supabase-e2e/supabase/templates
-	cp supabase/seed.sql .supabase-e2e/supabase/seed.sql
-	cp supabase/signing_keys.json .supabase-e2e/supabase/signing_keys.json
+start-supabase-e2e: ## start an isolated reviewed PRM stack in hosted CI only
+	node scripts/stage-prm-ci.mjs --target=.supabase-e2e
 	@$(call run-silent-tty,npx supabase start --workdir .supabase-e2e,supabase-e2e)
 
 stop-supabase-e2e: ## stop the e2e supabase instance

@@ -27,7 +27,11 @@ test.describe("global search", () => {
     await page.getByLabel("Email").fill("john@doe.com");
     await page.getByLabel("Password").fill("password");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByText("Latest Activity")).toBeVisible();
+    await expect(
+      page
+        .getByRole("main", { name: "Relationship workspace" })
+        .getByRole("heading", { name: "Sovereign PRM", exact: true }),
+    ).toBeVisible();
 
     await page.getByRole("button", { name: "Search", exact: true }).click();
     await page
