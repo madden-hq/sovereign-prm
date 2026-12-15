@@ -10,25 +10,29 @@ SELECT :'proof_ci' = 'true' AND :'proof_actions' = 'true' AS proof_hosted \gset
   \echo 'Requires CI=true AND GITHUB_ACTIONS=true'
   \quit 3
 \endif
+-- Prove the included audit rejects effective PUBLIC INSERT privileges.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+GRANT INSERT ON public.prm_runtime_legacy TO PUBLIC;
+\set ON_ERROR_STOP off
+\ir 04-audit.sql
+\set public_audit_error :ERROR
+\set public_audit_sqlstate :SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK;
+SELECT :'public_audit_error' = 'true' AND :'public_audit_sqlstate' = 'P0001' AS public_rejected \gset
+\if :public_rejected
+  \echo 'PUBLIC INSERT negative proof passed: 04-audit.sql rejected effective grant with SQLSTATE P0001; grant rolled back.'
+\else
+  \echo 'PUBLIC INSERT negative proof failed: expected audit ERROR true and SQLSTATE P0001'
+  \quit 3
+\endif
 BEGIN READ WRITE;
 SET LOCAL statement_timeout = '20s';
 SET LOCAL lock_timeout = '8s';
 \ir 02-grants.sql
 \ir 03-policies.sql
--- Focused effective PUBLIC privilege assertion; exception rolls back the grant.
-DO $public_negative$
-BEGIN
-  BEGIN
-    GRANT INSERT ON public.prm_runtime_legacy TO PUBLIC;
-    IF pg_catalog.has_table_privilege('prm_pat', 'public.prm_runtime_legacy', 'INSERT') THEN
-      RAISE EXCEPTION 'expected PUBLIC INSERT detected';
-    END IF;
-    RAISE EXCEPTION 'PUBLIC privilege assertion missed grant' USING ERRCODE = 'XX000';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> 'expected PUBLIC INSERT detected' THEN RAISE; END IF;
-  END;
-END $public_negative$;
--- Full independent audit remains mandatory after the subtransaction rollback.
 \ir 04-audit.sql
 SET LOCAL ROLE prm_pat;
 SET LOCAL request.jwt.claim.sub = '77777777-7777-4777-8777-777777777777';
