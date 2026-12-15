@@ -1,0 +1,280 @@
+name: PRM legacy freeze runtime proof
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  auth-feasibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/stage-prm-ci.mjs
+      - name: Start isolated CI fixture
+        shell: bash
+        run: |
+          umask 077
+          if ! npx supabase start --workdir .supabase-prm-tests >"$RUNNER_TEMP/prm-start.log" 2>&1; then
+            echo 'startup failed'
+            exit 1
+          fi
+      - name: Freeze database default and activate isolated role
+        id: role
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL lock_timeout='10s';
+          SET LOCAL statement_timeout='20s';
+          ALTER DATABASE postgres SET default_transaction_read_only=on;
+          \ir supabase/prm-activation/01-role.sql
+          COMMIT;
+          SQL
+          umask 077
+          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-roles-before.json" <<'SQL'
+          SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname), '[]'::jsonb)
+          FROM (SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                       rolreplication, rolcanlogin, rolinherit, rolconfig
+                FROM pg_catalog.pg_roles WHERE rolname <> 'prm_pat') r;
+          SQL
+      - name: Hosted SQL fixture and write proof (SQL only)
+        id: sqlwrite
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-fixture.psql
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-write-proof.psql
+      - name: Capture Auth definitions and prior identities
+        id: auth_baseline
+        shell: bash
+        run: node scripts/prove-prm-auth-parity.mjs before
+      - name: Freeze legacy tables and open database write window
+        id: open
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL lock_timeout='10s';
+          SET LOCAL statement_timeout='20s';
+          \ir supabase/prm-activation/06-legacy-freeze.sql
+          \ir supabase/prm-activation/04-audit.sql
+          ALTER DATABASE postgres SET default_transaction_read_only=off;
+          COMMIT;
+          SQL
+      - name: Verify active database write window
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF current_setting('default_transaction_read_only') <> 'off' THEN
+              RAISE EXCEPTION 'Active database write window missing';
+            END IF;
+          END;
+          $verify$;
+          SQL
+      - name: Restart hosted CI Auth and REST and await readiness
+        shell: bash
+        run: |
+          for prefix in supabase_auth_ supabase_rest_; do
+            mapfile -t containers < <(docker ps --filter "name=$prefix" --format '{{.ID}}')
+            if [[ "${#containers[@]}" -ne 1 ]]; then
+              echo 'Service container count failed'
+              exit 1
+            fi
+            docker restart "${containers[0]}" >/dev/null 2>&1
+          done
+          if ! timeout 30s bash -c 'until curl --fail --silent --max-time 1 http://127.0.0.1:54341/auth/v1/health >/dev/null 2>&1; do sleep 1; done'; then
+            echo 'Auth readiness failed'
+            exit 1
+          fi
+          echo 'PASS restarted Auth readiness'
+      - name: Exercise Auth in legacy freeze database window
+        id: auth
+        shell: bash
+        run: |
+          umask 077
+          npx supabase status --workdir .supabase-prm-tests -o json >"$RUNNER_TEMP/prm-status.json" 2>"$RUNNER_TEMP/prm-status.log"
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { randomBytes } from 'node:crypto';
+          const base = 'http://127.0.0.1:54341';
+          let stage = 'status';
+          let status = 0;
+          let code = 'none';
+          try {
+            const fixture = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/prm-status.json`, 'utf8'));
+            const key = fixture.SERVICE_ROLE_KEY;
+            if (typeof key !== 'string' || !key) throw new Error();
+            const password = randomBytes(32).toString('base64url');
+            const email = 'fictional-pat@prm.invalid';
+            async function request(name, path, body) {
+              stage = name;
+              status = 0;
+              code = 'none';
+              const response = await fetch(`${base}${path}`, {
+                method: 'POST',
+                headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(10000),
+              });
+              status = response.status;
+              const result = await response.json();
+              if (typeof result.code === 'string' && /^[a-z_]{1,64}$/.test(result.code)) code = result.code;
+              if (!response.ok) throw new Error();
+              return result;
+            }
+            function assertRole(result) {
+              const jwt = JSON.parse(Buffer.from(result.access_token.split('.')[1], 'base64url').toString('utf8'));
+              if (result.user?.role !== 'prm_pat' || jwt.role !== 'prm_pat') throw new Error();
+            }
+            const user = await request('admin create', '/auth/v1/admin/users', {
+              email, password, email_confirm: true, role: 'prm_pat',
+            });
+            if (user.role !== 'prm_pat') throw new Error();
+            console.log('PASS admin create');
+            const login = await request('password login', '/auth/v1/token?grant_type=password', { email, password });
+            assertRole(login);
+            console.log('PASS password login user and JWT role');
+            if (typeof login.refresh_token !== 'string' || !login.refresh_token) throw new Error();
+            const refresh = await request('refresh', '/auth/v1/token?grant_type=refresh_token', { refresh_token: login.refresh_token });
+            assertRole(refresh);
+            writeFileSync(`${process.env.RUNNER_TEMP}/prm-auth-session.json`, JSON.stringify({
+              userId: user.id, accessToken: refresh.access_token,
+              refreshToken: refresh.refresh_token, anonKey: fixture.ANON_KEY,
+            }), { mode: 0o600 });
+            console.log('PASS refresh user and JWT role');
+          } catch {
+            console.error(`FAIL stage=${stage} HTTP=${status} code=${code}`);
+            process.exitCode = 1;
+          }
+          JS
+      - name: Verify unchanged roles after Auth and active write window
+        if: ${{ always() && steps.open.outcome == 'success' }}
+        shell: bash
+        run: |
+          umask 077
+          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-roles-after-auth.json" <<'SQL'
+          SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname), '[]'::jsonb)
+          FROM (SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                       rolreplication, rolcanlogin, rolinherit, rolconfig
+                FROM pg_catalog.pg_roles WHERE rolname <> 'prm_pat') r;
+          SQL
+          cmp -s "$RUNNER_TEMP/prm-roles-before.json" "$RUNNER_TEMP/prm-roles-after-auth.json"
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF current_setting('default_transaction_read_only') <> 'off' THEN
+              RAISE EXCEPTION 'Unexpected active database default';
+            END IF;
+          END;
+          $verify$;
+          SQL
+      - name: Verify Auth catalog and prior identities after authentication
+        if: ${{ always() && steps.auth_baseline.outcome == 'success' && steps.auth.outcome == 'success' && steps.open.outcome == 'success' }}
+        shell: bash
+        run: node scripts/prove-prm-auth-parity.mjs after-auth
+      - name: Reject retained freeze function drift atomically
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL statement_timeout='20s';
+          SET LOCAL lock_timeout='8s';
+          CREATE OR REPLACE FUNCTION prm.refuse_legacy_write() RETURNS trigger
+          LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog
+          AS 'BEGIN RETURN NULL; END;';
+          \set ON_ERROR_STOP off
+          \ir supabase/prm-activation/05-close.sql
+          \set drift_error :ERROR
+          \set drift_state :SQLSTATE
+          \set ON_ERROR_STOP on
+          ROLLBACK;
+          SELECT :'drift_error' = 'true' AND :'drift_state' = 'P0001'
+            AND :'LAST_ERROR_MESSAGE' = 'Legacy freeze function definition mismatch'
+            AS drift_refused \gset
+          \if :drift_refused
+            \echo 'PASS changed freeze function rejected; tamper rolled back'
+          \else
+            \quit 3
+          \endif
+          SQL
+      - name: Focused JWT API proof before retention
+        id: api_before
+        if: ${{ always() && steps.auth.outcome == 'success' && steps.sqlwrite.outcome == 'success' && steps.open.outcome == 'success' }}
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          node scripts/prove-prm-runtime-api.mjs before
+      - name: Hosted SQL retained-data proof (SQL only)
+        id: retention
+        if: ${{ always() && steps.open.outcome == 'success' && steps.api_before.outcome == 'success' }}
+        shell: bash
+        run: |
+          node scripts/prove-prm-closure-inflight.mjs
+      - name: Focused JWT API proof after retention
+        if: ${{ always() && steps.api_before.outcome == 'success' && steps.retention.outcome == 'success' }}
+        shell: bash
+        run: |
+          node scripts/prove-prm-runtime-api.mjs after
+      - name: Verify Auth catalog and prior identities after closure
+        if: ${{ always() && steps.auth_baseline.outcome == 'success' && steps.auth.outcome == 'success' && steps.api_before.outcome == 'success' && steps.retention.outcome == 'success' }}
+        shell: bash
+        run: node scripts/prove-prm-auth-parity.mjs after-close
+      - name: Safe Auth read-only diagnostics
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          mapfile -t containers < <(docker ps -a --filter name=supabase_auth_ --format '{{.ID}}' 2>/dev/null)
+          if [[ "${#containers[@]}" -ne 1 ]]; then
+            echo 'Auth diagnostic unavailable'
+            exit 0
+          fi
+          docker logs --tail 200 "${containers[0]}" 2>&1 | python3 -c '
+          import sys
+          logs = sys.stdin.read()
+          print("Auth read-only transaction occurrences:", logs.count("read-only transaction"))
+          print("Auth SQLSTATE 25006 occurrences:", logs.count("25006"))
+          ' || { echo 'Auth diagnostic unavailable'; exit 0; }
+      - name: Close database window after failed proof
+        if: ${{ always() && steps.open.outcome == 'success' && steps.retention.outcome != 'success' }}
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL statement_timeout='20s';
+          SET LOCAL lock_timeout='8s';
+          \ir supabase/prm-activation/05-close.sql
+          COMMIT;
+          SQL
+      - name: Verify closed database default and unchanged roles
+        if: ${{ always() && steps.open.outcome == 'success' }}
+        shell: bash
+        run: |
+          umask 077
+          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-roles-after-close.json" <<'SQL'
+          SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname), '[]'::jsonb)
+          FROM (SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                       rolreplication, rolcanlogin, rolinherit, rolconfig
+                FROM pg_catalog.pg_roles WHERE rolname <> 'prm_pat') r;
+          SQL
+          cmp -s "$RUNNER_TEMP/prm-roles-before.json" "$RUNNER_TEMP/prm-roles-after-close.json"
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF current_setting('default_transaction_read_only') <> 'on' THEN
+              RAISE EXCEPTION 'Unexpected active database default';
+            END IF;
+          END;
+          $verify$;
+          SQL
+      - name: Stop isolated CI fixture
+        if: ${{ always() }}
+        run: npx supabase stop --workdir .supabase-prm-tests --no-backup >/dev/null 2>&1

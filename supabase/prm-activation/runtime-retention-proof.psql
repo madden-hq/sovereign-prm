@@ -1,0 +1,322 @@
+\set ON_ERROR_STOP on
+-- CI-only SQL closure/fingerprints; old JWT/API and concurrency proof are separate.
+\set retention_ci ''
+\set retention_actions ''
+\getenv retention_ci CI
+\getenv retention_actions GITHUB_ACTIONS
+SELECT :'retention_ci' = 'true' AND :'retention_actions' = 'true' AS retention_hosted \gset
+\if :retention_hosted
+\else
+  \echo 'Requires CI=true AND GITHUB_ACTIONS=true'
+  \quit 3
+\endif
+-- Before closure, prove all four roles hit the freeze trigger while the catalog default is OFF.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+GRANT USAGE ON SCHEMA public TO authenticated, anon, service_role, prm_pat;
+GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+-- WHERE id = 1 must reach the trigger rather than fail a column ACL check.
+GRANT SELECT (id) ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+GRANT USAGE ON SCHEMA telemetry TO authenticated, anon, service_role, prm_pat;
+GRANT SELECT (id), INSERT, UPDATE, DELETE, TRUNCATE ON telemetry.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+DO $freeze_proof$
+DECLARE
+  role_name text;
+  statement text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['authenticated', 'anon', 'service_role', 'prm_pat'] LOOP
+    EXECUTE format('SET LOCAL ROLE %I', role_name);
+    FOREACH statement IN ARRAY ARRAY[
+      $q$INSERT INTO public.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+      $q$UPDATE public.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+      $q$DELETE FROM public.prm_runtime_legacy WHERE id = 1$q$,
+      $q$TRUNCATE public.prm_runtime_legacy$q$,
+      $q$INSERT INTO telemetry.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+      $q$UPDATE telemetry.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+      $q$DELETE FROM telemetry.prm_runtime_legacy WHERE id = 1$q$,
+      $q$TRUNCATE telemetry.prm_runtime_legacy$q$
+    ] LOOP
+      BEGIN
+        EXECUTE statement;
+        RAISE EXCEPTION 'Legacy write unexpectedly succeeded for role %: %', role_name, statement;
+      EXCEPTION WHEN SQLSTATE '25006' THEN
+        IF SQLERRM IS DISTINCT FROM 'SYSA-680 legacy writes frozen' THEN
+          RAISE;
+        END IF;
+      END;
+    END LOOP;
+    RESET ROLE;
+  END LOOP;
+END $freeze_proof$;
+ROLLBACK;
+\echo 'telemetry SQL guard before verified'
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+\ir 05-close.sql
+COMMIT;
+-- Reconnect so the new session picks up the closure default ON.
+\connect - - - -
+-- Explicit READ WRITE simulates a pooled PostgREST transaction after closure.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+-- Prove the revoked prm_pat SET path before testing the three reachable roles.
+DO $revoked_role_proof$
+BEGIN
+  IF pg_has_role('authenticator', 'prm_pat', 'MEMBER') IS DISTINCT FROM false
+    OR pg_has_role(current_user, 'prm_pat', 'SET') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'prm_pat membership or SET path remains after closure';
+  END IF;
+  BEGIN
+    EXECUTE 'SET LOCAL ROLE prm_pat';
+    RAISE EXCEPTION 'SET LOCAL ROLE prm_pat unexpectedly succeeded after closure';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    IF SQLERRM IS DISTINCT FROM 'permission denied to set role "prm_pat"' THEN
+      RAISE;
+    END IF;
+  END;
+END $revoked_role_proof$;
+GRANT USAGE ON SCHEMA public TO authenticated, anon, service_role, prm_pat;
+GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+-- WHERE id = 1 must reach the trigger rather than fail a column ACL check.
+GRANT SELECT (id) ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+GRANT USAGE ON SCHEMA telemetry TO authenticated, anon, service_role, prm_pat;
+GRANT SELECT (id), INSERT, UPDATE, DELETE, TRUNCATE ON telemetry.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+DO $freeze_proof$
+DECLARE
+  role_name text;
+  statement text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['authenticated', 'anon', 'service_role'] LOOP
+    EXECUTE format('SET LOCAL ROLE %I', role_name);
+    FOREACH statement IN ARRAY ARRAY[
+      $q$INSERT INTO public.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+      $q$UPDATE public.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+      $q$DELETE FROM public.prm_runtime_legacy WHERE id = 1$q$,
+      $q$TRUNCATE public.prm_runtime_legacy$q$,
+      $q$INSERT INTO telemetry.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+      $q$UPDATE telemetry.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+      $q$DELETE FROM telemetry.prm_runtime_legacy WHERE id = 1$q$,
+      $q$TRUNCATE telemetry.prm_runtime_legacy$q$
+    ] LOOP
+      BEGIN
+        EXECUTE statement;
+        RAISE EXCEPTION 'Legacy write unexpectedly succeeded for role %: %', role_name, statement;
+      EXCEPTION WHEN SQLSTATE '25006' THEN
+        IF SQLERRM IS DISTINCT FROM 'SYSA-680 legacy writes frozen' THEN
+          RAISE;
+        END IF;
+      END;
+    END LOOP;
+    RESET ROLE;
+  END LOOP;
+END $freeze_proof$;
+ROLLBACK;
+\echo 'telemetry SQL guard after verified'
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+DO $retention$
+DECLARE snapshot jsonb;
+BEGIN
+  -- Metadata only: SET ROLE in a superuser session is not authenticator refusal proof.
+  IF pg_has_role('authenticator', 'prm_pat', 'MEMBER') THEN
+    RAISE EXCEPTION 'authenticator retains prm_pat membership';
+  END IF;
+  IF has_schema_privilege('prm_pat', 'prm', 'USAGE') THEN
+    RAISE EXCEPTION 'prm_pat retains schema USAGE';
+  END IF;
+  IF EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_attribute a ON a.attrelid = c.oid
+    WHERE n.nspname = 'prm' AND c.relkind IN ('r','p','v','m','f')
+      AND a.attnum > 0 AND NOT a.attisdropped
+      AND (has_column_privilege('prm_pat', c.oid, a.attnum, 'INSERT')
+        OR has_column_privilege('prm_pat', c.oid, a.attnum, 'UPDATE'))) THEN
+    RAISE EXCEPTION 'prm_pat retains column write privileges';
+  END IF;
+  IF EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'prm' AND c.relkind = 'S'
+      AND (has_sequence_privilege('prm_pat', c.oid, 'USAGE')
+        OR has_sequence_privilege('prm_pat', c.oid, 'UPDATE'))) THEN
+    RAISE EXCEPTION 'prm_pat retains sequence privileges';
+  END IF;
+  IF EXISTS (SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'prm' AND has_function_privilege('prm_pat', p.oid, 'EXECUTE')) THEN
+    RAISE EXCEPTION 'prm_pat retains function EXECUTE';
+  END IF;
+  IF (SELECT count(*) FROM auth.users WHERE id = '77777777-7777-4777-8777-777777777777'
+      AND email = 'sql-fixture@prm.invalid' AND role = 'prm_pat') <> 1
+    -- The API fixture deliberately hands the single Pat capability from the
+    -- SQL identity to the logged-in Auth identity before closure.
+    OR EXISTS (SELECT FROM prm.trusted_identities
+      WHERE user_id = '77777777-7777-4777-8777-777777777777')
+    OR (SELECT count(*) FROM prm.trusted_identities ti JOIN auth.users u ON u.id = ti.user_id
+      JOIN prm.sales s ON s.user_id = ti.user_id
+      WHERE u.email = 'fictional-pat@prm.invalid' AND u.role = 'prm_pat'
+        AND ti.capability = 'pat' AND s.disabled IS TRUE) <> 1
+    OR (SELECT count(*) FROM prm.sales
+      WHERE user_id = '77777777-7777-4777-8777-777777777777'
+        AND first_name = 'SQL' AND last_name = 'Fixture'
+        AND email = 'sql-fixture@prm.invalid' AND disabled IS FALSE) <> 1 THEN
+    RAISE EXCEPTION 'SQL identity/profile or real Auth Pat capability/disabled profile not retained';
+  END IF;
+  -- Exact fictional names, classifications and edited background from runtime-write-proof.psql.
+  IF (SELECT count(*) FROM prm.contacts WHERE first_name = 'Fictional SQL'
+      AND last_name IN ('Friend Fixture', 'Professional Fixture')) <> 2
+    OR (SELECT count(*) FROM prm.contacts WHERE first_name = 'Fictional SQL'
+      AND background = 'Fictional SQL persisted edit'
+      AND ((last_name = 'Friend Fixture' AND classification = 'friend')
+        OR (last_name = 'Professional Fixture' AND classification = 'professional'))) <> 2 THEN
+    RAISE EXCEPTION 'Two fictional contacts and persisted edits not retained exactly';
+  END IF;
+  IF current_setting('default_transaction_read_only') IS DISTINCT FROM 'on'
+    OR NOT EXISTS (SELECT FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+      WHERE d.datname = current_database() AND s.setrole = 0
+        AND 'default_transaction_read_only=on' = ANY(s.setconfig)) THEN
+    RAISE EXCEPTION 'Database read-only default not retained';
+  END IF;
+  -- Identical fixture snapshot; mutable PRM profiles/data intentionally excluded.
+  SELECT jsonb_build_object(
+ 'legacy', prm_ci_proof.capture(),
+ 'telemetry', (SELECT jsonb_build_object(
+   'identity', n.nspname || '.' || c.relname,
+   'schema_acl', n.nspacl::text, 'schema_owner', n.nspowner,
+   'table_acl', c.relacl::text, 'table_owner', c.relowner,
+   'rls', c.relrowsecurity, 'force_rls', c.relforcerowsecurity,
+   'data', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id)
+     FROM telemetry.prm_runtime_legacy t),
+   'columns', (SELECT jsonb_agg(jsonb_build_array(a.attname, a.atttypid,
+     a.atttypmod, a.attnotnull, a.attacl::text,
+     pg_get_expr(d.adbin, d.adrelid)) ORDER BY a.attnum)
+     FROM pg_attribute a LEFT JOIN pg_attrdef d
+       ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
+   'constraints', (SELECT jsonb_agg(jsonb_build_array(k.conname,
+     pg_get_constraintdef(k.oid)) ORDER BY k.conname)
+     FROM pg_constraint k WHERE k.conrelid = c.oid),
+   'policies', (SELECT jsonb_agg(jsonb_build_object(
+     'name', p.polname, 'command', p.polcmd, 'permissive', p.polpermissive,
+     'roles', (SELECT jsonb_agg(r.role_oid ORDER BY r.role_oid)
+       FROM unnest(p.polroles) AS r(role_oid)),
+     'using', pg_get_expr(p.polqual, p.polrelid),
+     'check', pg_get_expr(p.polwithcheck, p.polrelid)) ORDER BY p.polname)
+     FROM pg_policy p WHERE p.polrelid = c.oid),
+   'indexes', (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid)
+     ORDER BY ic.relname) FROM pg_index i
+     JOIN pg_class ic ON ic.oid = i.indexrelid WHERE i.indrelid = c.oid),
+   'triggers', (SELECT jsonb_agg(jsonb_build_object(
+     'definition', pg_get_triggerdef(t.oid), 'enabled', t.tgenabled,
+     'comment', obj_description(t.oid, 'pg_trigger')) ORDER BY t.tgname)
+     FROM pg_trigger t WHERE t.tgrelid = c.oid
+       -- Only the exact owned freeze guard is normalized. A NULL function
+       -- lookup at baseline must retain every preexisting trigger.
+       AND NOT COALESCE(t.tgname = 'prm_legacy_freeze_guard'
+         AND t.tgfoid = to_regprocedure('prm.refuse_legacy_write()')
+         AND t.tgtype = 62 AND t.tgenabled = 'A' AND t.tgqual IS NULL
+         AND obj_description(t.oid, 'pg_trigger') = 'SYSA-680 legacy freeze v1', false)))
+   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.oid = 'telemetry.prm_runtime_legacy'::regclass),
+ 'relations', (SELECT jsonb_agg(jsonb_build_object(
+   'name', c.relname, 'kind', c.relkind, 'acl', c.relacl::text,
+   'columns', (SELECT jsonb_agg(jsonb_build_array(a.attname, a.atttypid,
+     a.atttypmod, a.attnotnull, a.attacl::text,
+     pg_get_expr(d.adbin, d.adrelid)) ORDER BY a.attnum)
+     FROM pg_attribute a LEFT JOIN pg_attrdef d
+       ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
+   'constraints', (SELECT jsonb_agg(pg_get_constraintdef(k.oid) ORDER BY k.conname)
+     FROM pg_constraint k WHERE k.conrelid = c.oid)) ORDER BY c.relname)
+   FROM pg_class c WHERE c.oid IN ('public.prm_runtime_legacy'::regclass,
+     'public.prm_runtime_view'::regclass, 'public.prm_runtime_seq'::regclass)),
+ 'view', pg_get_viewdef('public.prm_runtime_view'::regclass),
+ 'data', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.prm_runtime_legacy t),
+ 'sequence_definition', (SELECT to_jsonb(s) FROM pg_sequence s
+   WHERE seqrelid = 'public.prm_runtime_seq'::regclass),
+ 'sequence_value', (SELECT jsonb_build_object('last_value', s.last_value, 'is_called', s.is_called) FROM public.prm_runtime_seq s),
+ 'writer', pg_get_functiondef('public.prm_runtime_writer()'::regprocedure),
+ 'writer_acl', (SELECT proacl::text FROM pg_proc
+   WHERE oid = 'public.prm_runtime_writer()'::regprocedure),
+ 'role_config', (SELECT jsonb_agg(jsonb_build_array(rolname, rolconfig) ORDER BY rolname)
+   FROM pg_roles WHERE rolname <> 'prm_pat'),
+ 'database_settings', (SELECT jsonb_agg(to_jsonb(s) ORDER BY setdatabase, setrole)
+   FROM pg_db_role_setting s),
+ 'auth_triggers', (SELECT jsonb_agg(pg_get_triggerdef(t.oid) ORDER BY t.tgrelid, t.tgname)
+   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'auth' AND NOT t.tgisinternal)
+) INTO snapshot;
+  IF (SELECT count(*) FROM prm_ci_proof.runtime_before) <> 1 THEN
+    RAISE EXCEPTION 'Expected exactly one runtime baseline';
+  END IF;
+  IF snapshot IS DISTINCT FROM (SELECT b.snapshot FROM prm_ci_proof.runtime_before b) THEN
+    RAISE EXCEPTION 'Legacy/runtime fingerprints changed during activation or closure';
+  END IF;
+END $retention$;
+DO $retained_freeze$
+DECLARE
+    targets constant text[] := ARRAY['public', 'dxd', 'network', 'family', 'vecs', 'telemetry'];
+    guard_function oid := pg_catalog.to_regprocedure('prm.refuse_legacy_write()');
+    current_triggers jsonb;
+    relation record;
+BEGIN
+    IF guard_function IS NULL OR pg_catalog.to_regclass('prm.legacy_freeze_manifest') IS NULL THEN
+        RAISE EXCEPTION 'Retained legacy freeze function and manifest required';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_language l ON l.oid = p.prolang
+        WHERE p.oid = guard_function AND l.lanname = 'plpgsql'
+          AND p.prosrc = 'BEGIN RAISE EXCEPTION ''SYSA-680 legacy writes frozen'' USING ERRCODE = ''25006''; END;'
+          AND p.prokind = 'f' AND p.pronargs = 0 AND p.pronargdefaults = 0
+          AND p.prorettype = 'pg_catalog.trigger'::regtype
+          AND NOT p.prosecdef AND NOT p.proretset AND NOT p.proisstrict
+          AND NOT p.proleakproof AND p.provolatile = 'v'
+          AND p.proconfig = ARRAY['search_path=pg_catalog']::text[]
+    ) THEN
+        RAISE EXCEPTION 'Legacy freeze function definition mismatch';
+    END IF;
+    IF EXISTS (SELECT 1 FROM prm.legacy_freeze_manifest m FULL JOIN (
+        SELECT c.oid, n.nspname, c.relname FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY(targets) AND c.relkind IN ('r', 'p')
+    ) c ON c.oid = m.relation_oid
+        LEFT JOIN pg_catalog.pg_trigger t ON t.tgrelid = c.oid AND t.tgname = 'prm_legacy_freeze_guard'
+        WHERE m.relation_oid IS NULL OR c.oid IS NULL
+           OR m.schema_name IS DISTINCT FROM c.nspname
+           OR m.table_name IS DISTINCT FROM c.relname OR t.oid IS NULL
+           OR t.tgisinternal IS DISTINCT FROM false
+           OR t.tgqual IS NOT NULL OR t.tgnargs <> 0
+           OR t.tgargs IS DISTINCT FROM ''::bytea
+           OR t.tgattr IS DISTINCT FROM ''::int2vector
+           OR t.tgenabled IS DISTINCT FROM 'A' OR t.tgtype IS DISTINCT FROM 62
+           OR t.tgfoid IS DISTINCT FROM guard_function
+           OR pg_catalog.obj_description(t.oid, 'pg_trigger') IS DISTINCT FROM 'SYSA-680 legacy freeze v1') THEN
+        RAISE EXCEPTION 'Retained freeze manifest/target/owned guard mismatch';
+    END IF;
+    FOR relation IN
+        SELECT m.*, t.oid AS guard_oid FROM prm.legacy_freeze_manifest m
+        JOIN pg_catalog.pg_trigger t ON t.tgrelid = m.relation_oid
+            AND t.tgname = 'prm_legacy_freeze_guard'
+    LOOP
+        -- The preceding check proves this OID is the exact owned freeze trigger.
+        SELECT COALESCE(jsonb_agg(jsonb_build_array(
+            t.tgname, pg_catalog.pg_get_triggerdef(t.oid), t.tgenabled,
+            pg_catalog.obj_description(t.oid, 'pg_trigger')) ORDER BY t.tgname COLLATE "C"), '[]'::jsonb)
+        INTO current_triggers FROM pg_catalog.pg_trigger t
+        WHERE t.tgrelid = relation.relation_oid AND NOT t.tgisinternal
+          AND t.oid <> relation.guard_oid;
+        IF current_triggers IS DISTINCT FROM relation.prior_triggers THEN
+            RAISE EXCEPTION 'Preexisting legacy triggers differ from retained manifest';
+        END IF;
+    END LOOP;
+END $retained_freeze$;
+COMMIT;
+\echo 'SQL closure PASS: four-role freeze before, three reachable-role freeze after plus revoked prm_pat SET refusal; retained data and fingerprints PASS; old JWT/API and concurrency proof remain separate.'
