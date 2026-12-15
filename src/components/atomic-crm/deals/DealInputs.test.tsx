@@ -9,6 +9,13 @@ describe("DealInputs", () => {
     page.viewport(1600, 900);
   });
 
+  it("starts a new fundraising deal at the configured Target stage", async () => {
+    const screen = await render(<CreateForm />);
+    await expect
+      .element(screen.getByRole("combobox", { name: /stage/i }))
+      .toHaveTextContent("Target");
+  });
+
   it("creates a contact missing from the list and selects it", async () => {
     const screen = await render(<CreateForm />);
 

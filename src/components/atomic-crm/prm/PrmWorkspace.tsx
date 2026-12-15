@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { useGetList, useRefresh, type RaRecord } from "ra-core";
 import { NavLink, useLocation } from "react-router";
 import { PresencePanel } from "./PresencePanel";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { GlobalSearchButton } from "../search/GlobalSearchButton";
 import { getSupabaseClient } from "../providers/supabase/supabase";
 
 type Row = RaRecord & Record<string, unknown>;
@@ -42,6 +44,7 @@ function QueryState({
 }
 
 export const PrmWorkspace = () => {
+  const isMobile = useIsMobile();
   const [lane, setLane] = useState("strategic");
   const strategic = lane === "strategic";
   const [target, setTarget] = useState("");
@@ -149,7 +152,10 @@ export const PrmWorkspace = () => {
       className="min-h-screen bg-[#FAFAF7] p-4 text-[#132A2A] sm:p-8"
     >
       <header className="mb-8 border-b border-[#DDE3DD] pb-5">
-        <h1 className="text-3xl font-semibold">Sovereign PRM</h1>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="text-3xl font-semibold">Sovereign PRM</h1>
+          {isMobile && <GlobalSearchButton variant="icon" />}
+        </div>
         <div
           aria-label="Relationship lanes"
           className="mt-5 flex flex-wrap gap-3"

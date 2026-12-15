@@ -41,7 +41,15 @@ test("provisioned Pat completes the PRM contact walkthrough", async ({
     fullPage: true,
   });
   await menu.goToContacts();
-  await page.getByRole("link", { name: "Create", exact: true }).click();
+  if (isMobile) {
+    await page
+      .getByRole("button", { name: "New Contact", exact: true })
+      .click();
+  } else {
+    await page
+      .getByRole("link", { name: "Create contact", exact: true })
+      .click();
+  }
   await page.getByLabel("First name").fill("Synthetic");
   await page.getByLabel("Last name").fill("Walkthrough");
   await page.getByRole("button", { name: "Save", exact: true }).click();

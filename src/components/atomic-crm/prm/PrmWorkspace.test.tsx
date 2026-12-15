@@ -8,7 +8,8 @@ const { rpc, refresh, queries } = vi.hoisted(() => ({
   refresh: vi.fn(),
   queries: vi.fn(),
 }));
-vi.mock("ra-core", () => ({
+vi.mock("ra-core", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   useGetList: (resource: string, params: unknown, options: unknown) =>
     queries(resource, params, options),
   useDataProvider: () => ({ create: async () => ({ data: { id: 1 } }) }),
