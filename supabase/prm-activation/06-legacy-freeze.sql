@@ -1,4 +1,6 @@
--- SYSA-680: user21df7821 authorizes the public/dxd/network/family/vecs write freeze.
+-- SYSA-680: user21df7821 authorizes the public/dxd/network/family/vecs/telemetry write freeze.
+-- User ruling 1c64eefa: provider-owned storage/realtime/vault are explicitly exempt
+-- from trigger attachment; 04-audit still enforces prm_pat storage write refusal.
 -- Caller: BEGIN READ WRITE; SET LOCAL lock_timeout = '10s';
 -- SET LOCAL statement_timeout = '20s'; then include this fragment and COMMIT.
 -- Never change the database default here. Fingerprint existing ACLs, definitions,
@@ -8,7 +10,7 @@
 -- conditional user authorization and verification against this retained snapshot.
 DO $legacy_freeze$
 DECLARE
-    targets constant text[] := ARRAY['public', 'dxd', 'network', 'family', 'vecs'];
+    targets constant text[] := ARRAY['public', 'dxd', 'network', 'family', 'vecs', 'telemetry'];
     relation record;
     admin_super boolean;
     guard_oid oid;
