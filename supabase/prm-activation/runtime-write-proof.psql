@@ -102,6 +102,8 @@ BEGIN
     -- The CRM guard may reject the unrelated identity before RLS.
     IF SQLERRM NOT LIKE '%row-level security%'
        AND SQLERRM <> 'Unauthorized CRM guard invocation' THEN RAISE; END IF;
+  WHEN raise_exception THEN
+    IF SQLERRM <> 'Unauthorized CRM guard invocation' THEN RAISE; END IF;
   END;
 END $unrelated$;
 RESET ROLE;
