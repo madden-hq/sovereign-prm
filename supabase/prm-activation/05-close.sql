@@ -7,9 +7,11 @@
 -- This file alone is not complete
 -- exposure/deploy rollback or PASS. Operator removes only appended PRM exposure
 -- separately. Appended policy roles may remain inert after capability revocation.
+-- User ruling 1c64eefa: provider-owned storage/realtime/vault are explicitly exempt
+-- from trigger attachment; 04-audit still enforces prm_pat storage write refusal.
 DO $prm_close$
 DECLARE
-    targets constant text[] := ARRAY['public', 'dxd', 'network', 'family', 'vecs'];
+    targets constant text[] := ARRAY['public', 'dxd', 'network', 'family', 'vecs', 'telemetry'];
     guard_function oid;
     current_triggers jsonb;
     target_role oid;
