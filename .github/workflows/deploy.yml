@@ -127,7 +127,8 @@ jobs:
         name: 🚀 Deploy (supabase)
         runs-on: ubuntu-latest
         timeout-minutes: 10
-        if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
+        # Fork deployments require a separately reviewed prm-only pipeline.
+        if: ${{ github.repository == 'marmelab/atomic-crm' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
 
         # Job scope holds only values that are public by design (they are
         # written to the client's config.js) plus the configuration flag the
