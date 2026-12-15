@@ -9,6 +9,14 @@ const deadline = Date.now() + 55000;
 const children = new Set();
 let stage = "setup";
 let lastCode = "none";
+let lastOperation = "unknown";
+let lastLocation = "none";
+const consume = (result) => {
+  lastCode = result.sqlstate;
+  lastOperation = result.operation;
+  lastLocation = result.location;
+  return result;
+};
 const requireProof = (value) => {
   if (!value) throw new Error();
 };
@@ -32,7 +40,7 @@ function psql(sql, args = [], applicationName = "prm_ci_observer") {
       "-v",
       "ON_ERROR_STOP=1",
       "-v",
-      "VERBOSITY=sqlstate",
+      "VERBOSITY=verbose",
       ...args,
     ],
     {
@@ -78,10 +86,29 @@ function psql(sql, args = [], applicationName = "prm_ci_observer") {
       clearTimeout(timer);
       clearTimeout(killTimer);
       children.delete(job);
-      if (code !== 0)
-        lastCode =
-          err.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5})\b/)?.[1] ?? "none";
+      const ok = !failed && code === 0;
+      const operations = [
+        ['permission denied to set role "prm_pat"', "role-switch-prm-pat"],
+        ["permission denied for schema prm", "schema-prm"],
+        ["permission denied for table legacy_freeze_manifest", "manifest-read"],
+        [
+          "permission denied for function refuse_legacy_write",
+          "freeze-function",
+        ],
+      ];
       resolve({
+        sqlstate: ok
+          ? "none"
+          : (err.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5})\b/)?.[1] ?? "none"),
+        operation: ok
+          ? "unknown"
+          : (operations.find(([message]) => err.includes(message))?.[1] ??
+            "unknown"),
+        location: ok
+          ? "none"
+          : (err.match(
+              /(?:^|\n)(?:psql:)?supabase\/prm-activation\/runtime-retention-proof\.psql:([0-9]+):/,
+            )?.[1] ?? "none"),
         ok: !failed && code === 0,
         truth: out.trim() === "t",
         canceled:
@@ -118,7 +145,7 @@ async function awaitLock(applicationName) {
     const result = await psql(`SELECT EXISTS (SELECT FROM pg_locks l
       JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='${applicationName}'
       AND l.relation='prm.contacts'::regclass AND l.mode='RowExclusiveLock' AND l.granted);`);
-    requireProof(result.ok);
+    requireProof(consume(result).ok);
     if (result.truth) return;
     if (i < 39) await pause();
   }
@@ -140,7 +167,7 @@ async function awaitClosureWait() {
         AND writer.application_name='prm_ci_inflight_second'
         AND held.mode='RowExclusiveLock' AND held.granted
         AND writer.pid=ANY(pg_blocking_pids(closer.pid)));`);
-    requireProof(result.ok);
+    requireProof(consume(result).ok);
     if (result.truth) return;
     if (i < 39) await pause();
   }
@@ -154,8 +181,8 @@ try {
 BEGIN READ WRITE; SET LOCAL statement_timeout='250ms'; SET LOCAL lock_timeout='8s';
 \\ir supabase/prm-activation/05-close.sql
 COMMIT;`);
-  requireProof(closed.canceled);
-  requireProof((await first).ok);
+  requireProof(consume(closed).canceled);
+  requireProof(consume(await first).ok);
   stage = "timeout-rollback-state";
   const rollback = await psql(`SELECT ${catalog("off")}
     AND pg_has_role('authenticator','prm_pat','MEMBER')
@@ -165,7 +192,7 @@ COMMIT;`);
     AND NOT EXISTS (SELECT FROM prm.legacy_freeze_manifest m LEFT JOIN pg_trigger t
       ON t.tgrelid=m.relation_oid AND t.tgname='prm_legacy_freeze_guard'
       WHERE t.oid IS NULL OR t.tgenabled IS DISTINCT FROM 'A');`);
-  requireProof(rollback.ok && rollback.truth);
+  requireProof(consume(rollback).ok && rollback.truth);
   stage = "retention-writer";
   const second = writer("prm_ci_inflight_second", "Drain Fixture");
   await awaitLock("prm_ci_inflight_second");
@@ -177,8 +204,8 @@ COMMIT;`);
   stage = "closure-wait-observation";
   await awaitClosureWait();
   stage = "retention-result";
-  requireProof((await retention).ok);
-  requireProof((await second).ok);
+  requireProof(consume(await retention).ok);
+  requireProof(consume(await second).ok);
   stage = "retained-inflight-rows";
   const final = await psql(
     `SELECT ${catalog("on")} AND NOT pg_has_role('authenticator','prm_pat','MEMBER')
@@ -188,10 +215,12 @@ COMMIT;`);
       AND (SELECT count(*) FROM prm.contacts WHERE first_name='Fictional Inflight'
         AND last_name='Drain Fixture' AND classification='friend')=1;`,
   );
-  requireProof(final.ok && final.truth);
+  requireProof(consume(final).ok && final.truth);
   process.stdout.write("PASS closure timeout rollback and drained retention\n");
 } catch {
-  console.error(`FAIL closure stage=${stage} SQLSTATE=${lastCode}`);
+  console.error(
+    `FAIL closure stage=${stage} SQLSTATE=${lastCode} retention-line=${lastLocation} operation=${lastOperation}`,
+  );
   process.exitCode = 1;
 } finally {
   const remaining = [...children];
