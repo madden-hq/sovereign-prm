@@ -51,6 +51,10 @@ jobs:
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-fixture.psql
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-write-proof.psql
+      - name: Capture Auth definitions and prior identities
+        id: auth_baseline
+        shell: bash
+        run: node scripts/prove-prm-auth-parity.mjs before
       - name: Freeze legacy tables and open database write window
         id: open
         shell: bash
@@ -173,6 +177,10 @@ jobs:
           END;
           $verify$;
           SQL
+      - name: Verify Auth catalog and prior identities after authentication
+        if: ${{ always() && steps.auth_baseline.outcome == 'success' && steps.auth.outcome == 'success' && steps.open.outcome == 'success' }}
+        shell: bash
+        run: node scripts/prove-prm-auth-parity.mjs after-auth
       - name: Reject retained freeze function drift atomically
         shell: bash
         run: |
@@ -216,6 +224,10 @@ jobs:
         shell: bash
         run: |
           node scripts/prove-prm-runtime-api.mjs after
+      - name: Verify Auth catalog and prior identities after closure
+        if: ${{ always() && steps.auth_baseline.outcome == 'success' && steps.auth.outcome == 'success' && steps.api_before.outcome == 'success' && steps.retention.outcome == 'success' }}
+        shell: bash
+        run: node scripts/prove-prm-auth-parity.mjs after-close
       - name: Safe Auth read-only diagnostics
         if: ${{ always() }}
         shell: bash
