@@ -28,9 +28,10 @@ BEGIN
     END IF;
 
     -- Auth owns auth writes (user ruling 8b2926d7); login/inherit flags
-    -- are legitimate here, but elevated role flags remain forbidden.
+    -- are legitimate here. Preserve existing provider-owned Auth CREATEROLE;
+    -- full attribute fingerprint proof is still required (role_config excludes attributes).
     SELECT oid,
-           rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication
+           rolsuper OR rolbypassrls OR rolcreatedb OR rolreplication
       INTO auth_oid, unsafe_role
       FROM pg_catalog.pg_roles
      WHERE rolname = 'supabase_auth_admin';
