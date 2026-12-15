@@ -1,0 +1,241 @@
+.prm {
+  --prm-paper: #fafaf8;
+  --prm-surface: #ffffff;
+  --prm-ink: #162422;
+  --prm-muted: #52635f;
+  --prm-accent: #2d5a4c;
+  --prm-rule: #e0e6e1;
+  --prm-selection: #edf4f1;
+  --prm-space: 1.5rem;
+  background: var(--prm-paper);
+  color: var(--prm-ink);
+  font: 0.9375rem/1.6 var(--font-sans, system-ui, sans-serif);
+  min-height: 85vh;
+  padding: var(--prm-space);
+  overflow-wrap: anywhere;
+}
+.prm * {
+  box-sizing: border-box;
+}
+.prm header {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--prm-rule);
+  padding-bottom: var(--prm-space);
+  margin-bottom: 2rem;
+}
+.prm h1 {
+  font-size: 1.05rem;
+  font-weight: 650;
+  margin: 0;
+}
+.prm h2 {
+  font-size: 1.75rem;
+  font-weight: 550;
+  line-height: 1.3;
+  margin: 0 0 1rem;
+  letter-spacing: -0.025em;
+}
+.prm h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 1.75rem 0 0.75rem;
+}
+.prm p {
+  max-width: 68ch;
+  margin: 0.75rem 0;
+}
+.prm .prm-muted,
+.prm small {
+  color: var(--prm-muted);
+}
+.prm small {
+  display: block;
+}
+.prm nav,
+.prm-switcher {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.prm button,
+.prm input,
+.prm select,
+.prm textarea {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--prm-rule);
+  border-radius: 0.25rem;
+  background: var(--prm-surface);
+  padding: 0.6rem 0.8rem;
+  max-width: 100%;
+}
+.prm button {
+  cursor: pointer;
+  min-height: 44px;
+}
+.prm button:hover {
+  background: var(--prm-selection);
+}
+.prm button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.prm :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--prm-accent);
+  outline-offset: 3px;
+}
+.prm nav button,
+.prm-switcher button {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 0;
+}
+.prm [aria-selected="true"],
+.prm nav [aria-current="page"] {
+  border-bottom: 2px solid var(--prm-accent);
+  font-weight: 600;
+}
+.prm .prm-search {
+  margin-left: auto;
+}
+.prm .prm-split {
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 1fr);
+  gap: 3rem;
+  max-width: 1160px;
+  margin: auto;
+}
+.prm aside,
+.prm article {
+  min-width: 0;
+}
+.prm .prm-people {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.prm .prm-people button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 1rem;
+}
+.prm .prm-people button[aria-current="true"] {
+  background: var(--prm-selection);
+}
+.prm .prm-switcher {
+  border-bottom: 1px solid var(--prm-rule);
+  margin: 1.5rem 0 2rem;
+}
+.prm [role="tabpanel"] {
+  min-height: 18rem;
+}
+.prm .prm-route {
+  padding: 0;
+  list-style: none;
+  margin: 2rem 0;
+}
+.prm .prm-route li {
+  padding: 0 0 1.5rem 1.25rem;
+  border-left: 2px dashed var(--prm-muted);
+}
+.prm .prm-route li[data-verified="true"] {
+  border-left-style: solid;
+  border-left-color: var(--prm-accent);
+}
+.prm .prm-route li:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.prm .prm-fanout {
+  list-style: none;
+  padding-left: 1rem;
+}
+.prm .prm-fanout li {
+  padding: 0.6rem 1rem;
+  border-left: 2px dashed var(--prm-muted);
+}
+.prm .prm-fanout li[data-verified="true"] {
+  border-left-style: solid;
+  border-color: var(--prm-accent);
+}
+.prm label {
+  display: block;
+  margin: 0.8rem 0;
+}
+.prm label :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 0.35rem;
+}
+.prm form {
+  max-width: 30rem;
+  margin: 1.5rem 0;
+}
+.prm a {
+  color: var(--prm-accent);
+  text-decoration: underline;
+}
+.prm .prm-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+.prm .prm-review {
+  border-bottom: 1px solid var(--prm-rule);
+  padding: 1rem 0 2rem;
+}
+.prm table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.prm th,
+.prm td {
+  padding: 0.75rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--prm-rule);
+  vertical-align: top;
+}
+@media (max-width: 760px) {
+  .prm {
+    --prm-space: 1rem;
+  }
+  .prm header {
+    gap: 1rem;
+  }
+  .prm nav {
+    gap: 0;
+  }
+  .prm .prm-search {
+    width: 100%;
+    margin: 0;
+  }
+  .prm .prm-search input {
+    width: 100%;
+  }
+  .prm .prm-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .prm aside {
+    max-height: 15rem;
+    overflow-y: auto;
+    padding: 4px;
+  }
+  .prm h2 {
+    font-size: 1.5rem;
+  }
+  .prm .prm-switcher {
+    gap: 0;
+  }
+  .prm .prm-switcher button {
+    padding-inline: 0.6rem;
+  }
+}

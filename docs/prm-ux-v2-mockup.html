@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sovereign PRM design mockup</title>
+    <style>
+      :root {
+        --paper: #fafaf8;
+        --surface: #fff;
+        --ink: #162422;
+        --muted: #52635f;
+        --accent: #2d5a4c;
+        --rule: #e0e6e1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.6 system-ui,
+          sans-serif;
+      }
+      header,
+      main {
+        max-width: 1160px;
+        margin: auto;
+        padding: 24px;
+      }
+      header {
+        display: flex;
+        gap: 24px;
+        align-items: center;
+        border-bottom: 1px solid var(--rule);
+        flex-wrap: wrap;
+      }
+      nav {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        background: var(--surface);
+        border: 1px solid var(--rule);
+        padding: 10px;
+        border-radius: 4px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      button[aria-pressed="true"] {
+        border-bottom: 2px solid var(--accent);
+      }
+      main {
+        display: grid;
+        grid-template-columns: 250px 1fr;
+        gap: 48px;
+      }
+      aside button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        margin-bottom: 12px;
+      }
+      article {
+        min-height: 540px;
+      }
+      h1 {
+        font-size: 28px;
+        font-weight: 550;
+        margin-top: 0;
+      }
+      h2 {
+        font-size: 17px;
+        margin-top: 32px;
+      }
+      p {
+        max-width: 65ch;
+        color: var(--muted);
+      }
+      ol {
+        padding-left: 24px;
+        line-height: 2.4;
+      }
+      .states {
+        border-top: 1px solid var(--rule);
+        padding-top: 24px;
+      }
+      .route li {
+        border-left: 2px dashed var(--accent);
+        padding-left: 16px;
+      }
+      small {
+        display: block;
+        color: var(--muted);
+      }
+      @media (max-width: 680px) {
+        header,
+        main {
+          padding: 20px;
+        }
+        main {
+          grid-template-columns: 1fr;
+          gap: 28px;
+        }
+        aside {
+          max-height: 180px;
+          overflow: auto;
+        }
+        nav {
+          gap: 2px;
+        }
+        h1 {
+          font-size: 25px;
+        }
+        input {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Sovereign</strong>
+      <nav aria-label="Sections">
+        <button>Personal</button><button aria-pressed="true">Strategic</button
+        ><button>Hubs</button><button>Dedupe</button>
+      </nav>
+      <input
+        type="search"
+        aria-label="Search people"
+        placeholder="Search people"
+      />
+    </header>
+    <main>
+      <aside aria-label="People">
+        <button onclick="pick()">Alex Rowan<small>Partner</small></button
+        ><button onclick="pick()">Sam Rivers<small>Founder</small></button>
+        <p>Fictional design examples only.</p>
+      </aside>
+      <article id="canvas">
+        <h1>Your relationships</h1>
+        <p>Choose a person to open their Brief.</p>
+        <div class="states">
+          <h2>Loading</h2>
+          <p role="status">Loading people…</p>
+          <h2>Error</h2>
+          <p>Unable to load people. Try again.</p>
+          <button>Try again</button>
+          <h2>Empty</h2>
+          <p>No people match this search. Clear your search to try again.</p>
+        </div>
+      </article>
+    </main>
+    <template id="detail"
+      ><h1>Alex Rowan</h1>
+      <p>Partner</p>
+      <nav aria-label="Contact views">
+        <button onclick="view('brief')">Brief</button
+        ><button onclick="view('paths')">Intro Paths</button
+        ><button onclick="view('intel')">Public Intel</button>
+      </nav>
+      <div id="body"></div
+    ></template>
+    <script>
+      function pick() {
+        document
+          .querySelector("#canvas")
+          .replaceChildren(
+            document.querySelector("#detail").content.cloneNode(true),
+          );
+        view("brief");
+      }
+      function view(tab) {
+        document.querySelector("#body").innerHTML =
+          tab === "brief"
+            ? '<h2>Context</h2><p>No authored context recorded.</p><h2>Last touch</h2><p>No touch history available.</p><h2>Personal key date</h2><p>Personal Brief preserves a real date form and authored notes.</p><label>Date <input type="date"></label><button>Save key date</button>'
+            : tab === "paths"
+              ? '<h2>Introduction route</h2><label>Route <select><option>Via Sam Rivers</option></select></label><ol class="route"><li>You</li><li>Sam Rivers</li><li>Alex Rowan</li></ol><p>This route follows the recorded contact order. Dashed ties have no verified evidence.</p><button>Dismiss path</button>'
+              : "<h2>Public Intel</h2><p>No public sources available for this person.</p>";
+      }
+    </script>
+  </body>
+</html>
