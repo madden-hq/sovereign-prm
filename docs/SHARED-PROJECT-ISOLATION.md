@@ -1,7 +1,7 @@
 # Sovereign PRM: shared-project isolation
 
 Status: architecture and implementation order; **not implemented or deployed**.
-Authority: SYSA-561 plan revision 4 and Pat’s decision of 15 December 2026.
+Authority: SYSA-561 plan revision 5 and Pat’s decision of 15 December 2026.
 Owner: Systems. Librarian owns the existing Engine graph and publisher/puller.
 
 ## Deployment boundary
@@ -99,9 +99,10 @@ checks include:
 Nightly native Homebrew libpq runs `pg_dump --schema=prm`, including PRM data.
 This is **not** `--schema-only`. Write atomically with `umask 077`, validate the
 completed dump, record its checksum, and keep files at `0600` under
-`$HOME/03_Cold_Archive/prm-backups/`. This folder is the sole authorized Cold
-Archive write exception. Rotate completed backups older than 30 days into dated
-trash; never purge them irreversibly. Resolve credentials through 1Password
+`$HOME/.foundry-state/prm-backups/` in a `0700` directory. This location flows
+into the nightly VaultBackup/Backblaze sync. `$HOME/03_Cold_Archive` is `0555`
+read-only and must never be written directly. Rotate completed backups older
+than 30 days into dated trash; never purge them irreversibly. Resolve credentials through 1Password
 pointers at runtime without credential-bearing command arguments or logs.
 
 A schema-filtered dump excludes external roles, Auth identities and storage.
