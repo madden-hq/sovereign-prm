@@ -10,11 +10,85 @@ SELECT :'retention_ci' = 'true' AND :'retention_actions' = 'true' AS retention_h
   \echo 'Requires CI=true AND GITHUB_ACTIONS=true'
   \quit 3
 \endif
+-- Prove all four roles hit the freeze trigger while the catalog default is OFF.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+GRANT USAGE ON SCHEMA public TO authenticated, anon, service_role, prm_pat;
+GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+-- WHERE id = 1 must reach the trigger rather than fail a column ACL check.
+GRANT SELECT (id) ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+DO $freeze_proof$
+DECLARE
+  role_name text;
+  statement text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['authenticated', 'anon', 'service_role', 'prm_pat'] LOOP
+    EXECUTE format('SET LOCAL ROLE %I', role_name);
+    FOREACH statement IN ARRAY ARRAY[
+      $q$INSERT INTO public.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+      $q$UPDATE public.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+      $q$DELETE FROM public.prm_runtime_legacy WHERE id = 1$q$,
+      $q$TRUNCATE public.prm_runtime_legacy$q$
+    ] LOOP
+      BEGIN
+        EXECUTE statement;
+        RAISE EXCEPTION 'Legacy write unexpectedly succeeded for role %: %', role_name, statement;
+      EXCEPTION WHEN SQLSTATE '25006' THEN
+        IF SQLERRM IS DISTINCT FROM 'SYSA-680 legacy writes frozen' THEN
+          RAISE;
+        END IF;
+      END;
+    END LOOP;
+    RESET ROLE;
+  END LOOP;
+END $freeze_proof$;
+ROLLBACK;
 BEGIN READ WRITE;
 SET LOCAL statement_timeout = '20s';
 SET LOCAL lock_timeout = '8s';
 \ir 05-close.sql
 COMMIT;
+-- Reconnect so the new session picks up the closure default ON.
+\connect - - - -
+-- Explicit READ WRITE simulates a pooled PostgREST transaction after closure.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+GRANT USAGE ON SCHEMA public TO authenticated, anon, service_role, prm_pat;
+GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+-- WHERE id = 1 must reach the trigger rather than fail a column ACL check.
+GRANT SELECT (id) ON public.prm_runtime_legacy
+  TO authenticated, anon, service_role, prm_pat;
+DO $freeze_proof$
+DECLARE
+  role_name text;
+  statement text;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['authenticated', 'anon', 'service_role', 'prm_pat'] LOOP
+    EXECUTE format('SET LOCAL ROLE %I', role_name);
+    FOREACH statement IN ARRAY ARRAY[
+      $q$INSERT INTO public.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+      $q$UPDATE public.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+      $q$DELETE FROM public.prm_runtime_legacy WHERE id = 1$q$,
+      $q$TRUNCATE public.prm_runtime_legacy$q$
+    ] LOOP
+      BEGIN
+        EXECUTE statement;
+        RAISE EXCEPTION 'Legacy write unexpectedly succeeded for role %: %', role_name, statement;
+      EXCEPTION WHEN SQLSTATE '25006' THEN
+        IF SQLERRM IS DISTINCT FROM 'SYSA-680 legacy writes frozen' THEN
+          RAISE;
+        END IF;
+      END;
+    END LOOP;
+    RESET ROLE;
+  END LOOP;
+END $freeze_proof$;
+ROLLBACK;
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '20s';
 SET LOCAL lock_timeout = '8s';
@@ -110,5 +184,47 @@ BEGIN
     RAISE EXCEPTION 'Legacy/runtime fingerprints changed during activation or closure';
   END IF;
 END $retention$;
+DO $retained_freeze$
+DECLARE
+    targets constant text[] := ARRAY['public', 'dxd', 'network', 'family', 'vecs'];
+    guard_function oid := pg_catalog.to_regprocedure('prm.refuse_legacy_write()');
+    current_triggers jsonb;
+    relation record;
+BEGIN
+    IF guard_function IS NULL OR pg_catalog.to_regclass('prm.legacy_freeze_manifest') IS NULL THEN
+        RAISE EXCEPTION 'Retained legacy freeze function and manifest required';
+    END IF;
+    IF EXISTS (SELECT 1 FROM prm.legacy_freeze_manifest m FULL JOIN (
+        SELECT c.oid, n.nspname, c.relname FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY(targets) AND c.relkind IN ('r', 'p')
+    ) c ON c.oid = m.relation_oid
+        LEFT JOIN pg_catalog.pg_trigger t ON t.tgrelid = c.oid AND t.tgname = 'prm_legacy_freeze_guard'
+        WHERE m.relation_oid IS NULL OR c.oid IS NULL
+           OR m.schema_name IS DISTINCT FROM c.nspname
+           OR m.table_name IS DISTINCT FROM c.relname OR t.oid IS NULL
+           OR t.tgisinternal IS DISTINCT FROM false
+           OR t.tgenabled IS DISTINCT FROM 'A' OR t.tgtype IS DISTINCT FROM 62
+           OR t.tgfoid IS DISTINCT FROM guard_function
+           OR pg_catalog.obj_description(t.oid, 'pg_trigger') IS DISTINCT FROM 'SYSA-680 legacy freeze v1') THEN
+        RAISE EXCEPTION 'Retained freeze manifest/target/owned guard mismatch';
+    END IF;
+    FOR relation IN
+        SELECT m.*, t.oid AS guard_oid FROM prm.legacy_freeze_manifest m
+        JOIN pg_catalog.pg_trigger t ON t.tgrelid = m.relation_oid
+            AND t.tgname = 'prm_legacy_freeze_guard'
+    LOOP
+        -- The preceding check proves this OID is the exact owned freeze trigger.
+        SELECT COALESCE(jsonb_agg(jsonb_build_array(
+            t.tgname, pg_catalog.pg_get_triggerdef(t.oid), t.tgenabled,
+            pg_catalog.obj_description(t.oid, 'pg_trigger')) ORDER BY t.tgname COLLATE "C"), '[]'::jsonb)
+        INTO current_triggers FROM pg_catalog.pg_trigger t
+        WHERE t.tgrelid = relation.relation_oid AND NOT t.tgisinternal
+          AND t.oid <> relation.guard_oid;
+        IF current_triggers IS DISTINCT FROM relation.prior_triggers THEN
+            RAISE EXCEPTION 'Preexisting legacy triggers differ from retained manifest';
+        END IF;
+    END LOOP;
+END $retained_freeze$;
 COMMIT;
 \echo 'SQL retained-data closure and fingerprints PASS; old JWT/API and concurrency proof remain separate.'
