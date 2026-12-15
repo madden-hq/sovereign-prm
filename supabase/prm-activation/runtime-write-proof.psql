@@ -1,0 +1,103 @@
+\set ON_ERROR_STOP on
+-- Hosted SQL role fixture only. Actual JWT/Auth/API proof remains separate.
+\set proof_ci ''
+\set proof_actions ''
+\getenv proof_ci CI
+\getenv proof_actions GITHUB_ACTIONS
+SELECT :'proof_ci' = 'true' AND :'proof_actions' = 'true' AS proof_hosted \gset
+\if :proof_hosted
+\else
+  \echo 'Requires CI=true AND GITHUB_ACTIONS=true'
+  \quit 3
+\endif
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+\ir 02-grants.sql
+\ir 03-policies.sql
+-- Focused effective PUBLIC privilege assertion; exception rolls back the grant.
+DO $public_negative$
+BEGIN
+  BEGIN
+    GRANT INSERT ON public.prm_runtime_legacy TO PUBLIC;
+    IF pg_catalog.has_table_privilege('prm_pat', 'public.prm_runtime_legacy', 'INSERT') THEN
+      RAISE EXCEPTION 'expected PUBLIC INSERT detected';
+    END IF;
+    RAISE EXCEPTION 'PUBLIC privilege assertion missed grant' USING ERRCODE = 'XX000';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'expected PUBLIC INSERT detected' THEN RAISE; END IF;
+  END;
+END $public_negative$;
+-- Full independent audit remains mandatory after the subtransaction rollback.
+\ir 04-audit.sql
+SET LOCAL ROLE prm_pat;
+SET LOCAL request.jwt.claim.sub = '77777777-7777-4777-8777-777777777777';
+SET LOCAL request.jwt.claims = '{"sub":"77777777-7777-4777-8777-777777777777","role":"prm_pat"}';
+INSERT INTO prm.contacts(first_name, last_name, classification) VALUES
+ ('Fictional SQL', 'Friend Fixture', 'friend'),
+ ('Fictional SQL', 'Professional Fixture', 'professional');
+UPDATE prm.contacts SET background = 'Fictional SQL persisted edit'
+ WHERE first_name = 'Fictional SQL' AND last_name IN ('Friend Fixture', 'Professional Fixture');
+DO $pat$
+DECLARE statement text;
+BEGIN
+  IF prm.current_capability() IS DISTINCT FROM 'pat' THEN RAISE EXCEPTION 'Expected pat capability'; END IF;
+  IF (SELECT count(*) FROM prm.contacts WHERE first_name = 'Fictional SQL'
+      AND last_name IN ('Friend Fixture', 'Professional Fixture')
+      AND background = 'Fictional SQL persisted edit') <> 2 THEN
+    RAISE EXCEPTION 'Expected two visible persisted edits';
+  END IF;
+  PERFORM * FROM prm.contacts_summary LIMIT 1;
+  FOREACH statement IN ARRAY ARRAY[
+    $q$INSERT INTO public.prm_runtime_legacy VALUES (2, 'fictional')$q$,
+    $q$UPDATE public.prm_runtime_legacy SET value = 'fictional' WHERE id = 1$q$,
+    $q$INSERT INTO public.prm_runtime_view VALUES (2, 'fictional')$q$,
+    $q$SELECT nextval('public.prm_runtime_seq')$q$,
+    $q$SELECT public.prm_runtime_writer()$q$,
+    $q$INSERT INTO prm.contact_engine_state(contact_id,node_id,computed_at)
+       SELECT id,'person:fictional-sql',now() FROM prm.contacts WHERE classification='professional'$q$,
+    $q$UPDATE prm.contacts SET sales_id = -1 WHERE first_name = 'Fictional SQL'$q$
+  ] LOOP
+    BEGIN
+      EXECUTE statement;
+      RAISE EXCEPTION 'Expected SQLSTATE 42501 refusal: %', statement;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
+END $pat$;
+RESET ROLE;
+COMMIT;
+-- Separate negative-only transaction; retained fictional contacts survive closure.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '20s';
+SET LOCAL lock_timeout = '8s';
+SET LOCAL ROLE anon;
+DO $anon$
+DECLARE statement text;
+BEGIN
+  FOREACH statement IN ARRAY ARRAY['SELECT * FROM prm.contacts', 'SELECT prm.current_capability()'] LOOP
+    BEGIN
+      EXECUTE statement;
+      RAISE EXCEPTION 'Expected anon SQLSTATE 42501 refusal: %', statement;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
+END $anon$;
+RESET ROLE;
+SET LOCAL ROLE prm_pat;
+SET LOCAL request.jwt.claim.sub = '88888888-8888-4888-8888-888888888888';
+SET LOCAL request.jwt.claims = '{"sub":"88888888-8888-4888-8888-888888888888","role":"prm_pat"}';
+DO $unrelated$
+BEGIN
+  IF prm.current_capability() IS NOT DISTINCT FROM 'pat' THEN RAISE EXCEPTION 'Unrelated identity acquired pat'; END IF;
+  IF EXISTS (SELECT FROM prm.contacts) THEN RAISE EXCEPTION 'Unrelated identity can read contacts'; END IF;
+  BEGIN
+    INSERT INTO prm.contacts(first_name, classification) VALUES ('Fictional denied', 'friend');
+    RAISE EXCEPTION 'Expected unrelated RLS SQLSTATE 42501 refusal';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM NOT LIKE '%row-level security%' THEN RAISE; END IF;
+  END;
+END $unrelated$;
+RESET ROLE;
+ROLLBACK;
+\echo 'SQL-fixture write/refusal proof complete; actual JWT/Auth/API proof remains separate.'
