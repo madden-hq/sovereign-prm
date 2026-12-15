@@ -17,6 +17,10 @@ export const supabaseAdmin: SupabaseClient = createClient(
   Deno.env.get("SUPABASE_URL") ?? "",
   getSecretKey(),
   {
+    db: { schema: "prm" },
+    global: {
+      headers: { "Accept-Profile": "prm", "Content-Profile": "prm" },
+    },
     auth: {
       autoRefreshToken: false,
       persistSession: false,
