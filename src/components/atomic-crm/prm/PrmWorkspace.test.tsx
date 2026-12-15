@@ -110,6 +110,9 @@ beforeEach(() => {
 });
 it("has exactly four calm sections and one mutually exclusive contact panel", async () => {
   await mount();
+  await expect(
+    page.getByRole("heading", { name: "Sovereign PRM", exact: true }),
+  ).toBeVisible();
   for (const name of ["Personal", "Strategic", "Hubs", "Dedupe"])
     await expect
       .element(page.getByRole("button", { name, exact: true }))

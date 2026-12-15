@@ -2,7 +2,7 @@
   "results": [
     {
       "source": {
-        "path": "/Users/maddenstudioserver/.foundry-state/pods/sysa-721-prm-ux-v2/worktree/package-lock.json",
+        "path": "package-lock.json",
         "type": "lockfile"
       },
       "packages": [

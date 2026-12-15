@@ -39,3 +39,9 @@ Native opposite-family Reviewer must review the final head SHA; merge requires g
 Mission Control Owner owns coordination of the future touch feed with Systems/Librarian. It must expose only date/channel/cadence metadata and must not reinterpret `last_seen`, `source_at` or `computed_at` as touch evidence. Current touch history stays explicitly empty. There is no timeline schema or private-message rendering.
 
 Contact, note, route, relationship and decision reads are bounded. Hubs discloses incomplete coverage, missing relationship evidence stays unverified, and incomplete dismissal/decision reads withhold actionable rows. Hub targets outside the loaded contact set show an honest unavailable message rather than a nonfunctional contact action.
+
+## Reviewer round 2 delta
+
+Restored the `Sovereign PRM` heading required by existing onboarding, search and task E2E specs; added that accessible-heading assertion to the focused PRM suite. The default Playwright configuration excludes the synthetic `prmWorkspace.spec.ts`; its dedicated configuration still discovers all four scenarios. The OSV source path is now relative, preserving the recorded findings.
+
+Fresh delta checks: all 16 focused browser tests passed; changed TypeScript passed ESLint and formatting; default Playwright discovery targeted at `prmWorkspace.spec.ts` correctly reports zero tests, while `--config e2e/prm.config.ts --list` reports four. A full default discovery attempt is blocked locally by the existing hosted-CI-only fixture guard. The database E2E result must come from hosted CI; no Engine Docker stack or fixture-guard bypass was used. No P1 findings appear in the round-1 GitHub review. The nonblocking Hubs wording and bounded path pagination notes remain follow-ups.

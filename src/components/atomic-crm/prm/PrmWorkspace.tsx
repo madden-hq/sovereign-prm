@@ -43,7 +43,7 @@ function Workspace({ initial }: { initial: Section }) {
   return (
     <main className="prm" aria-label="Relationship workspace">
       <header>
-        <h1>Sovereign</h1>
+        <h1>Sovereign PRM</h1>
         <nav aria-label="Sections">
           {sections.map((s) => (
             <button
