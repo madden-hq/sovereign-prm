@@ -185,7 +185,7 @@ jobs:
         if: ${{ always() && steps.open.outcome == 'success' && steps.api_before.outcome == 'success' }}
         shell: bash
         run: |
-          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-retention-proof.psql
+          node scripts/prove-prm-closure-inflight.mjs
       - name: Focused JWT API proof after retention
         if: ${{ always() && steps.api_before.outcome == 'success' && steps.retention.outcome == 'success' }}
         shell: bash
