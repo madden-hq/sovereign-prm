@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { GlobalSearchButton } from "../search/GlobalSearchButton";
 import { useGetList } from "ra-core";
 import { useLocation, useNavigate } from "react-router";
 import { ContactViews } from "./ContactViews";
@@ -27,6 +29,7 @@ export function PrmWorkspace() {
   );
 }
 function Workspace({ initial }: { initial: Section }) {
+  const isMobile = useIsMobile();
   const navigate = useNavigate();
   const location = useLocation();
   const [section, setSection] = useState<Section>(initial);
@@ -44,6 +47,7 @@ function Workspace({ initial }: { initial: Section }) {
     <main className="prm" aria-label="Relationship workspace">
       <header>
         <h1>Sovereign PRM</h1>
+        {isMobile && <GlobalSearchButton variant="icon" />}
         <nav aria-label="Sections">
           {sections.map((s) => (
             <button

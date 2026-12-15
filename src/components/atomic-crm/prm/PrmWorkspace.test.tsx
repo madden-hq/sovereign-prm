@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { MemoryRouter } from "react-router";
+import { CoreAdminContext } from "ra-core";
 import { PrmWorkspace } from "./PrmWorkspace";
 import {
   hubGroups,
@@ -59,7 +60,15 @@ let rows: Record<string, Row[]>;
 function mount(route = "/intelligence") {
   return render(
     <MemoryRouter initialEntries={[route]}>
-      <PrmWorkspace />
+      <CoreAdminContext
+        i18nProvider={{
+          translate: (key) => (key === "crm.search.title" ? "Search" : key),
+          changeLocale: () => Promise.resolve(),
+          getLocale: () => "en",
+        }}
+      >
+        <PrmWorkspace />
+      </CoreAdminContext>
     </MemoryRouter>,
   );
 }
@@ -433,6 +442,14 @@ it("holds paths closed until dismissal history is complete", async () => {
 it("supports semantic arrow-key tabs and mobile without horizontal overflow", async () => {
   await page.viewport(375, 812);
   await mount();
+  await expect
+    .element(page.getByRole("button", { name: "Search", exact: true }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect
+    .element(page.getByPlaceholder("crm.search.placeholder"))
+    .toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await choose();
   const brief = document.querySelector<HTMLButtonElement>('[role="tab"]')!;
   brief.focus();

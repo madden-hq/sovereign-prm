@@ -45,3 +45,9 @@ Contact, note, route, relationship and decision reads are bounded. Hubs disclose
 Restored the `Sovereign PRM` heading required by existing onboarding, search and task E2E specs; added that accessible-heading assertion to the focused PRM suite. The default Playwright configuration excludes the synthetic `prmWorkspace.spec.ts`; its dedicated configuration still discovers all four scenarios. The OSV source path is now relative, preserving the recorded findings.
 
 Fresh delta checks: all 16 focused browser tests passed; changed TypeScript passed ESLint and formatting; default Playwright discovery targeted at `prmWorkspace.spec.ts` correctly reports zero tests, while `--config e2e/prm.config.ts --list` reports four. A full default discovery attempt is blocked locally by the existing hosted-CI-only fixture guard. The database E2E result must come from hosted CI; no Engine Docker stack or fixture-guard bypass was used. No P1 findings appear in the round-1 GitHub review. The nonblocking Hubs wording and bounded path pagination notes remain follow-ups.
+
+## Mobile search correction
+
+Restored the existing mobile `GlobalSearchButton` with its icon variant in the PRM header. The focused suite now mounts the real search component in its normal admin/query context and verifies that the mobile Search trigger opens and closes the search drawer before exercising the contact tabs and overflow check. No global-search specs or fixture guards were weakened.
+
+Fresh checks: the PRM suite and shared GlobalSearchButton suite passed together (42 tests, two files); typecheck, changed-file ESLint, formatting and diff checks passed. Hosted CI must still verify the actual database-backed mobile global-search scenario. Two independent HOLD verdicts require escalation to Shogun under the merge standard before further review/merge; live acceptance remains pending Systems reactivation and starter-slice integration.
