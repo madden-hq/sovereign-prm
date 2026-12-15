@@ -104,7 +104,7 @@ it("keeps personal presence separate from Engine-derived queries", async () => {
     isPending: false,
     error: null,
     data:
-      resource === "contacts"
+      resource === "personal_contacts"
         ? [
             {
               id: 7,

@@ -10,7 +10,7 @@ type Row = RaRecord & Record<string, unknown>;
 export function PresencePanel() {
   const provider = useDataProvider();
   const refresh = useRefresh();
-  const contacts = useGetList<Row>("contacts", {
+  const contacts = useGetList<Row>("personal_contacts", {
     pagination: { page: 1, perPage: 1000 },
     sort: { field: "last_name", order: "ASC" },
   });

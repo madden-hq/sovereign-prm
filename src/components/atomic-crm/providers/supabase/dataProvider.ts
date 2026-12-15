@@ -114,6 +114,16 @@ const getDataProviderWithCustomMethods = () => {
   return {
     ...baseDataProvider,
     async getList(resource: string, params: GetListParams) {
+      if (resource === "personal_contacts") {
+        // Bypass contacts_summary: Presence must not fetch the Engine join.
+        return baseDataProvider.getList("contacts", {
+          ...params,
+          filter: {
+            ...params.filter,
+            "classification@in": "(family,friend)",
+          },
+        });
+      }
       if (resource === "companies") {
         return baseDataProvider.getList("companies_summary", params);
       }

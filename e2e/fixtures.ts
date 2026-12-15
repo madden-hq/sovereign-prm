@@ -170,10 +170,14 @@ async function createSales({
       .split("\n")
       .find((line) => line.startsWith("{"))!,
   );
-  const signedIn = createClient(endpoint!, process.env.SERVICE_ROLE_KEY!, {
-    db: { schema: "prm" },
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const signedIn = createClient(
+    endpoint!,
+    process.env.VITE_SB_PUBLISHABLE_KEY!,
+    {
+      db: { schema: "prm" },
+      auth: { autoRefreshToken: false, persistSession: false },
+    },
+  );
   const { error } = await signedIn.auth.signInWithPassword({ email, password });
   if (error) throw error;
   patClient = signedIn;

@@ -11,13 +11,14 @@ vi.hoisted(() => {
 });
 
 let rejectSchema = false;
-const requests: { method: string; headers: Headers }[] = [];
+const requests: { url: string; method: string; headers: Headers }[] = [];
 const fetchMock = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     // Every request is intercepted. Any unexpected destination fails the test.
     expect(url.startsWith("https://prm.invalid/rest/v1/")).toBe(true);
     requests.push({
+      url,
       method: init?.method ?? "GET",
       headers: new Headers(init?.headers),
     });
@@ -82,6 +83,19 @@ describe("PRM database request isolation", () => {
       filter: {},
     });
     expectProfile("GET", "Accept-Profile");
+  });
+
+  it("fetches only family and friends from the non-Engine contact table", async () => {
+    await getDataProvider().getList("personal_contacts", {
+      pagination: { page: 1, perPage: 100 },
+      sort: { field: "last_name", order: "ASC" },
+      filter: { "classification@in": ["professional"] },
+    });
+    expectProfile("GET", "Accept-Profile");
+    const url = new URL(requests[0].url);
+    expect(url.pathname).toBe("/rest/v1/contacts");
+    expect(url.searchParams.get("classification")).toBe("in.(family,friend)");
+    expect(url.search).not.toMatch(/engine|computed|dedupe/);
   });
 
   it("sends CRM REST writes to prm", async () => {
