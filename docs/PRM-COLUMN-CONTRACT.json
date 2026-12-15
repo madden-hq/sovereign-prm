@@ -1,0 +1,1686 @@
+{
+  "status": "DESIGN_CONTRACT_PENDING_REPOSITORY_REVIEW_NOT_IMPLEMENTED",
+  "authority": "SYSA-601; parent SYSA-561 Plan revision5",
+  "namespace": "prm",
+  "tables": {
+    "companies": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "name",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sector",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "size",
+          "sql_type": "smallint",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "linkedin_url",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "website",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "phone_number",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "address",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "zipcode",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "city",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "state_abbr",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sales_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "prm.current_sale_id()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "context_links",
+          "sql_type": "jsonb",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'[]'::jsonb",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "country",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "description",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "revenue",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "tax_identifier",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "sales_id references prm.sales(id); immutable authenticated profile attribution",
+        "context_links JSON array of strings; URLs only, no uploaded files",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY (sales_id) REFERENCES prm.sales(id), attribution current trusted Pat profile, caller spoof rejected"
+      ],
+      "delete": "denied"
+    },
+    "contacts": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "first_name",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "last_name",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "gender",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "title",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "background",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "first_seen",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "last_seen",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "generated_by_prm_trigger_reject_caller_assignment"
+        },
+        {
+          "name": "has_newsletter",
+          "sql_type": "boolean",
+          "nullable": false,
+          "writer": "pat",
+          "default": "false",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "status",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'cold'",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "tags",
+          "sql_type": "bigint[]",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'{}'::bigint[]",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "company_id",
+          "sql_type": "bigint",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sales_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "prm.current_sale_id()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "linkedin_url",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "email_jsonb",
+          "sql_type": "jsonb",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'[]'::jsonb",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "phone_jsonb",
+          "sql_type": "jsonb",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'[]'::jsonb",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "tier",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'C'",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "cadence_days",
+          "sql_type": "integer",
+          "nullable": false,
+          "writer": "pat",
+          "default": "90",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "classification",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'professional'",
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "tier in A/B/C",
+        "cadence_days between 1 and 3650",
+        "classification in professional/family/friend",
+        "company_id references prm.companies; tags must name existing prm.tags",
+        "last_seen=CRM activity time set by system, never Engine communication clock",
+        "JSON arrays of typed email/phone objects; no free-form message evidence",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY (sales_id) REFERENCES prm.sales(id), attribution current trusted Pat profile, caller spoof rejected",
+        "classification transition professional -> family/friend rejected when ANY derived reference exists, including path arrays, state, edges, resonance or candidate endpoints; no automatic deletion",
+        "publish and classification changes serialize on locked referenced contact rows, stable lock ordering; test both transaction orders and concurrent sessions"
+      ],
+      "delete": "denied"
+    },
+    "contact_notes": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "text",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "date",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "pat",
+          "default": "now()",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sales_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "prm.current_sale_id()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "status",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "contact_id references prm.contacts; text Pat-typed only",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY (sales_id) REFERENCES prm.sales(id), attribution current trusted Pat profile, caller spoof rejected"
+      ],
+      "delete": "denied"
+    },
+    "deals": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "name",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "company_id",
+          "sql_type": "bigint",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "contact_ids",
+          "sql_type": "bigint[]",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'{}'::bigint[]",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "categories",
+          "sql_type": "text[]",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'{}'::text[]",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "stage",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'Target'",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "description",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "amount",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": "0",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "updated_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "generated_by_prm_trigger_reject_caller_assignment"
+        },
+        {
+          "name": "archived_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "expected_closing_date",
+          "sql_type": "date",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sales_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "prm.current_sale_id()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "index",
+          "sql_type": "smallint",
+          "nullable": false,
+          "writer": "pat",
+          "default": "0",
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "stage in Target/Warm_Intro_Requested/First_Meeting/Partner_Pitch_Data_Room/Soft_Circle/Term_Sheet_Docs/Wired",
+        "expected_closing_date between 1900-01-01 and 2900-12-31 when non-null",
+        "amount >= 0; company/contact FKs remain inside prm",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY (sales_id) REFERENCES prm.sales(id), attribution current trusted Pat profile, caller spoof rejected"
+      ],
+      "delete": "denied"
+    },
+    "deal_notes": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "deal_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "type",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "text",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "date",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "pat",
+          "default": "now()",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sales_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "prm.current_sale_id()",
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "deal_id references prm.deals; text Pat-typed only",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY (sales_id) REFERENCES prm.sales(id), attribution current trusted Pat profile, caller spoof rejected"
+      ],
+      "delete": "denied"
+    },
+    "tags": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "name",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "color",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": ["name unique", "PRIMARY KEY (id)"],
+      "delete": "denied"
+    },
+    "tasks": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "type",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "text",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "due_date",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "done_date",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "sales_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "prm.current_sale_id()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "contact_id references prm.contacts",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY (sales_id) REFERENCES prm.sales(id), attribution current trusted Pat profile, caller spoof rejected"
+      ],
+      "delete": "denied"
+    },
+    "configuration": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "integer",
+          "nullable": false,
+          "writer": "system",
+          "default": "1",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "config",
+          "sql_type": "jsonb",
+          "nullable": false,
+          "writer": "pat",
+          "default": "'{}'::jsonb",
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "id = 1",
+        "config validated against explicit presentation-only key allowlist; cannot enable signup/admin/storage/inbound/MCP/destructive routes",
+        "PRIMARY KEY (id)"
+      ],
+      "delete": "denied"
+    },
+    "sales": {
+      "writer": "provisioner",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "user_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": null,
+          "insert": "provisioner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "first_name",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": null,
+          "insert": "provisioner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "last_name",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": null,
+          "insert": "provisioner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "email",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": null,
+          "insert": "provisioner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "administrator",
+          "sql_type": "boolean",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": "false",
+          "insert": "provisioner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "disabled",
+          "sql_type": "boolean",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": "false",
+          "insert": "provisioner_only",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "user_id unique references auth.users(id); no auth triggers or modifications",
+        "read-only identity presentation; administrator NEVER an authorization source",
+        "PRIMARY KEY (id)"
+      ],
+      "delete": "denied"
+    },
+    "trusted_identities": {
+      "writer": "provisioner",
+      "columns": [
+        {
+          "name": "user_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": null,
+          "insert": "provisioner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "capability",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "provisioner",
+          "default": null,
+          "insert": "provisioner_only",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "user_id primary key references auth.users(id)",
+        "capability in pat/engine; at most one Pat capability",
+        "empty registry denies all; no browser/publisher read/write grants; narrow authorization helper only"
+      ],
+      "delete": "denied"
+    },
+    "contact_engine_state": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "node_id",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "depth",
+          "sql_type": "numeric",
+          "nullable": false,
+          "writer": "engine",
+          "default": "0",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "momentum",
+          "sql_type": "numeric",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "leverage",
+          "sql_type": "numeric",
+          "nullable": false,
+          "writer": "engine",
+          "default": "0",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "opened_target_count",
+          "sql_type": "integer",
+          "nullable": false,
+          "writer": "engine",
+          "default": "0",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "source_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "contact_id primary key references prm.contacts; node_id unique immutable binding",
+        "depth and momentum 0..100; leverage>=0; opened_target_count>=0",
+        "no evidence columns; no Engine state rows for family/friend contacts"
+      ],
+      "delete": "denied"
+    },
+    "company_engine_state": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "company_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "node_id",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "source_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "company_id primary key references prm.companies; node_id unique immutable binding",
+        "no arbitrary computed metadata in prerequisite"
+      ],
+      "delete": "denied"
+    },
+    "relationships": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "source_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "target_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "edge_type",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "weight",
+          "sql_type": "numeric",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "verified",
+          "sql_type": "boolean",
+          "nullable": false,
+          "writer": "engine",
+          "default": "false",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "evidence_blob_id",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "source",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "evidence_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "both endpoints reference prm.contacts; source != target; unique source/target/edge_type",
+        "edge type co_founder/board/intro_confirmed/co_invested/colleague/meeting_coattend/alumni/military/email_cc",
+        "weight 0..1; opaque evidence pointer only; professional endpoints only",
+        "PRIMARY KEY (id)",
+        "source in calendar/email_metadata/apple_contacts/linkedin_export/approved_manual/public_source; no arbitrary source text",
+        "evidence_blob_id when present matches ^blob:[A-Za-z0-9_-]{1,128}$"
+      ],
+      "delete": "denied"
+    },
+    "computed_warm_paths": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "target_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "path_rank",
+          "sql_type": "smallint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "ordered_contact_ids",
+          "sql_type": "bigint[]",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "ordered_edge_types",
+          "sql_type": "text[]",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "hop_count",
+          "sql_type": "smallint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "path_score",
+          "sql_type": "numeric",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "primary_connector_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "unique target_contact_id/path_rank; rank1..5; hops1..3; score0..1",
+        "all contacts professional; no repeated contact IDs; cardinality(contact_ids)=hop_count+1; cardinality(edge_types)=hop_count",
+        "target=last contact; connector=first hop; all FKs inside prm; arrays validated",
+        "stable signature computed from ordered IDs and edge types; rank not identity",
+        "PRIMARY KEY (id)"
+      ],
+      "delete": "denied"
+    },
+    "pitch_atoms": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "slug",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "category",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "title",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "claim_summary",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "proof_points",
+          "sql_type": "text[]",
+          "nullable": false,
+          "writer": "engine",
+          "default": "'{}'::text[]",
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "slug unique; no vectors/chunks/bodies",
+        "category in Unit_Economics/Regulatory_Moat/Physical_AI_Tech/Commercial_Traction/Deal_Structure",
+        "claim_summary <=280; each proof point <=280; trusted approved-deck material only",
+        "PRIMARY KEY (id)"
+      ],
+      "delete": "denied"
+    },
+    "computed_pitch_resonance": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "target_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "pitch_atom_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "resonance_rank",
+          "sql_type": "smallint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "category",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "hybrid_rrf_score",
+          "sql_type": "numeric",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "source_badge",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "source_uri",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "public_excerpt",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "evidence_blob_id",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "unique target/rank,target/category,target/atom; rank1..3; score0..1",
+        "category matches referenced pitch_atom.category; professional target only",
+        "excerpt <=280; excerpt requires public-source badge and https source_uri",
+        "private evidence uses opaque evidence_blob_id and NO excerpt; no arbitrary free-form metadata",
+        "PRIMARY KEY (id)",
+        "target_contact_id REFERENCES prm.contacts(id); pitch_atom_id REFERENCES prm.pitch_atoms(id)",
+        "source_badge in public_source/private_pointer/approved_deck",
+        "private_pointer requires excerpt IS NULL and source_uri IS NULL and opaque evidence_blob_id",
+        "public_source requires https source_uri and <=280 public_excerpt; approved_deck has no private pointer",
+        "evidence_blob_id when present matches ^blob:[A-Za-z0-9_-]{1,128}$",
+        "pitch_atoms.category immutable; target/atom identity immutable"
+      ],
+      "delete": "denied"
+    },
+    "dedupe_candidates": {
+      "writer": "engine",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "left_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "right_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "candidate_version",
+          "sql_type": "integer",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "method",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "score",
+          "sql_type": "numeric",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "computed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "engine",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "left_contact_id < right_contact_id; unique left/right/version; score0..1; version>=1",
+        "no raw evidence or free-form candidate metadata",
+        "no family/friend endpoints; no destructive merge side effect",
+        "PRIMARY KEY (id)",
+        "entire version payload append-only; no updates/deletes, including method/score/computed_at; UNIQUE(id,candidate_version) and unique canonical pair/version",
+        "method in exact_email/exact_phone/exact_linkedin/exact_apple_uid/name_company_review; no arbitrary evidence text"
+      ],
+      "delete": "denied"
+    },
+    "dedupe_decisions": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "candidate_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "candidate_version",
+          "sql_type": "integer",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "decision",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "note",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "idempotency_key",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "actor_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "auth.uid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "append-only narrow decision RPC; decision accept/reject; candidate version checked atomically",
+        "idempotency_key unique; same payload replay returns same row; differing payload rejects",
+        "candidate/version unique final decision; actor trusted Pat; no direct insert/update/delete; no merging",
+        "PRIMARY KEY (id)",
+        "FOREIGN KEY(candidate_id,candidate_version) REFERENCES prm.dedupe_candidates(id,candidate_version)",
+        "new decision locks candidate/pair; checks latest version and one decision atomically; identical idempotency replay checked BEFORE stale-version rejection",
+        "replay equality includes candidate_id,candidate_version,decision,note with null-safe equality and authenticated actor; unique idempotency lock serializes same-key requests"
+      ],
+      "delete": "denied"
+    },
+    "dismissed_paths": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "target_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "path_signature",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "reason",
+          "sql_type": "text",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "actor_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "auth.uid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "now()",
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "append-only narrow dismiss RPC; target/signature unique; deterministic signature of path IDs+edges",
+        "actor trusted Pat; no direct insert/update/delete; no rank-based identity",
+        "PRIMARY KEY (id)",
+        "target_contact_id REFERENCES prm.contacts(id)",
+        "signature derived by server from authorized path_id: jsonb_build_array(ordered_contact_ids,ordered_edge_types)::text; never arbitrary caller signature",
+        "same target/signature+same reason replay returns same dismissal; conflicting reason rejects"
+      ],
+      "delete": "denied"
+    }
+  },
+  "omitted_upstream_fields": [
+    "companies.logo",
+    "contacts.avatar",
+    "contact_notes.attachments",
+    "deal_notes.attachments",
+    "sales.avatar",
+    "sales.secondary_emails"
+  ],
+  "omitted_upstream_tables": ["favicons_excluded_domains", "user_invitations"],
+  "views": ["contacts_summary", "companies_summary", "activity_log"],
+  "rpc_contracts": {
+    "global_search": "security invoker; explicit table whitelist; trust helper; bounded results; prm-only; no arbitrary SQL",
+    "search_deal_categories": "security invoker; prm.deals only; bounded; trusted Pat/Engine read",
+    "record_dedupe_decision": "(candidate_id uuid,candidate_version integer,decision text,note text,idempotency_key uuid) -> prm.dedupe_decisions; fixed-search-path narrowly authorized Pat definer; null-safe complete replay equality and serialization",
+    "dismiss_path": "(path_id uuid,reason text) -> prm.dismissed_paths; authorized Pat, server derives stable canonical signature from visible professional path, no caller-supplied signature",
+    "current_capability": "narrow definer; auth.uid -> trusted_identities capability; no arbitrary inputs",
+    "current_sale_id": "narrow definer current Pat profile id; no arbitrary inputs"
+  },
+  "global_invariants": [
+    "all table DELETE denied to application identities",
+    "provisioner is existing administrative bootstrap, never a service-role publisher; no new shared roles",
+    "all schema and table grants scoped to prm only; no public grants or default privileges changed",
+    "system fields have explicit insert spoof and update guards, not merely UI hiding",
+    "every table/view/RPC tested populated for anonymous/unrelated, positive authorized and cross-writer cases",
+    "RPC grants explicitly revoked from PUBLIC and granted narrowly; fixed pg_catalog/prm safe search_path, qualified refs",
+    "caller-security views never public-backed",
+    "fresh SQL transactional CREATE, abort if prm already exists; no replace/drop/live reset or upstream replay",
+    "only CI synthetic SQL can seed allowlist/profiles; never application client bootstrap",
+    "Family/Friends: contact rows plus Pat-typed notes only; no Engine-derived state/evidence",
+    "configuration cannot re-enable disabled routes",
+    "no upstream deploy or remote-init path can apply inherited public migrations",
+    "current task does not authorize live project changes",
+    "canonical Engine import/create-only CRM contract deferred, not implicitly enabled",
+    "All id columns PRIMARY KEY; mapping tables use contact_id/company_id primary keys, trusted registry user_id primary key; all scalar and array references validated within prm",
+    "privileged controlled provisioner seeds trusted Pat UUID then sales profile; current_sale_id checks trusted Pat capability AND non-disabled profile; application callers cannot provision",
+    "defaults/identity alone do not stop insert spoofing: all generated/system inserts require explicit enforcement",
+    "every derived read filters current professional classification as defense in depth",
+    "all arrays single dimension, no null elements, IDs valid and unique where set/path semantics required",
+    "production snapshot refresh deferred; no claim that initial schema constitutes operational publisher; activation requires reviewed atomic replacement and rank-swap tests"
+  ],
+  "backup_path": "$HOME/.foundry-state/prm-backups/",
+  "deferred": [
+    "Production Engine publisher activation and snapshot refresh pending reviewed atomic generation/retirement API; table presence and synthetic one-batch positives are not publishing proof",
+    "CRM import/create-only Engine RPC",
+    "ingestion/algorithms/intelligence UI/live exposure/backups/daemons"
+  ]
+}
