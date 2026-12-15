@@ -163,7 +163,14 @@ ROLLBACK;
     }
     if (section === "db" && /^\s*major_version\s*=/.test(line))
       line = "major_version = 17";
-    if (/^\s*enable_signup\s*=/.test(line)) line = "enable_signup = false";
+    // The top-level switch denies new accounts. The email switch enables
+    // the provider itself: disabling it also rejects existing-user login.
+    if (section === "auth" && /^\s*enable_signup\s*=/.test(line))
+      line = "enable_signup = false";
+    if (section === "auth.email" && /^\s*enable_signup\s*=/.test(line))
+      line = "enable_signup = true";
+    if (section === "auth.sms" && /^\s*enable_signup\s*=/.test(line))
+      line = "enable_signup = false";
     lines.push(line);
   }
   if (!sawProject || !sawSchemas)

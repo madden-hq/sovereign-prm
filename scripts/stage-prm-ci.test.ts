@@ -54,6 +54,10 @@ schemas = ["public", "storage", "graphql_public"]
 major_version = 15
 [auth]
 enable_signup = true
+[auth.email]
+enable_signup = false
+[auth.sms]
+enable_signup = true
 [db.seed]
 enabled = true
 [db.migrations]
@@ -155,7 +159,9 @@ describe("isolated PRM CI staging", () => {
     const config = readFileSync(join(target, "config.toml"), "utf8");
     expect(config).toContain('"prm"');
     expect(config).toContain("major_version = 17");
-    expect(config).toContain("enable_signup = false");
+    expect(config).toMatch(/\[auth\]\s+enable_signup = false/);
+    expect(config).toMatch(/\[auth.email\]\s+enable_signup = true/);
+    expect(config).toMatch(/\[auth.sms\]\s+enable_signup = false/);
     expect(config).toContain("schema_paths = []");
     expect(config).not.toContain("functions.unsafe");
     expect(run(root, true).status).not.toBe(0);

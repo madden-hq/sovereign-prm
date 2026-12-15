@@ -108,12 +108,29 @@ async function createUser({
       throw new Error("Synthetic fixture password mismatch");
     return cached.user;
   }
+  // A failed Playwright test restarts its worker, losing the in-memory cache.
+  // Reuse only users explicitly created by this hosted-local fixture. Never
+  // clear the shared Auth tables or adopt an unmarked account.
+  const existing = await adminSupabase.auth.admin.listUsers({ perPage: 1000 });
+  if (existing.error) throw existing.error;
+  if (existing.data.users.length >= 1000)
+    throw new Error(
+      "Synthetic user inventory exceeded its bounded fixture size",
+    );
+  const reusable = existing.data.users.find((user) => user.email === email);
+  if (reusable) {
+    if (reusable.app_metadata.prm_ci_fixture !== true)
+      throw new Error("Refusing an unmarked existing synthetic account");
+    syntheticUsers.set(email, { password, user: reusable });
+    return reusable;
+  }
   const declaredUserId = crypto.randomUUID();
   const { data, error } = await adminSupabase.auth.admin.createUser({
     id: declaredUserId,
     email,
     password,
     email_confirm: true,
+    app_metadata: { prm_ci_fixture: true },
   });
   if (error) throw error;
   if (!data.user || data.user.id !== declaredUserId) {
