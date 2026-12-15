@@ -27,6 +27,7 @@ jobs:
             exit 1
           fi
       - name: Freeze database and activate isolated role
+        id: role
         shell: bash
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
@@ -135,6 +136,32 @@ jobs:
           $verify$;
           SQL
           echo 'PASS frozen catalog and existing Auth role settings'
+      - name: Hosted SQL fixture and write proof (SQL only)
+        if: ${{ always() && steps.role.outcome == 'success' }}
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-fixture.psql
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-write-proof.psql
+      - name: Hosted SQL retained-data proof (SQL only)
+        if: ${{ always() && steps.role.outcome == 'success' }}
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-retention-proof.psql
+      - name: Safe Auth read-only diagnostics
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          mapfile -t containers < <(docker ps -a --filter name=supabase_auth_ --format '{{.ID}}' 2>/dev/null)
+          if [[ "${#containers[@]}" -ne 1 ]]; then
+            echo 'Auth diagnostic unavailable'
+            exit 0
+          fi
+          docker logs --tail 200 "${containers[0]}" 2>&1 | python3 -c '
+          import sys
+          logs = sys.stdin.read()
+          print("Auth read-only transaction occurrences:", logs.count("read-only transaction"))
+          print("Auth SQLSTATE 25006 occurrences:", logs.count("25006"))
+          ' || { echo 'Auth diagnostic unavailable'; exit 0; }
       - name: Stop isolated CI fixture
         if: ${{ always() }}
         run: npx supabase stop --workdir .supabase-prm-tests --no-backup >/dev/null 2>&1
