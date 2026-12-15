@@ -1,171 +1,126 @@
 import { useState } from "react";
-import {
-  useDataProvider,
-  useGetList,
-  useRefresh,
-  type RaRecord,
-} from "ra-core";
-import { Link } from "react-router";
-type Row = RaRecord & Record<string, unknown>;
-export function PresencePanel() {
+import { useDataProvider, useGetList, useRefresh } from "ra-core";
+import { QueryState } from "./shared";
+import { ready, sameId, text, type Row } from "./model";
+
+/** Authored context is deliberately separate from the empty touch timeline. */
+export function PresencePanel({
+  contact,
+  personal,
+}: {
+  contact: Row;
+  personal: boolean;
+}) {
   const provider = useDataProvider();
   const refresh = useRefresh();
-  const contacts = useGetList<Row>("personal_contacts", {
-    pagination: { page: 1, perPage: 1000 },
-    sort: { field: "last_name", order: "ASC" },
-  });
   const notes = useGetList<Row>("contact_notes", {
-    pagination: { page: 1, perPage: 1000 },
+    pagination: { page: 1, perPage: 50 },
     sort: { field: "date", order: "DESC" },
+    filter: { contact_id: contact.id },
   });
   const dates = useGetList<Row>("tasks", {
-    pagination: { page: 1, perPage: 1000 },
+    pagination: { page: 1, perPage: 50 },
     sort: { field: "due_date", order: "ASC" },
+    filter: { contact_id: contact.id },
   });
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
-  const personal =
-    contacts.data?.filter(
-      (c) => c.classification === "family" || c.classification === "friend",
-    ) ?? [];
-  async function addDate(
-    event: React.FormEvent<HTMLFormElement>,
-    contact: Row,
-  ) {
+  async function addDate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    const date = String(values.get("date"));
+    const reminder = String(values.get("text") ?? "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !reminder) return;
     setPending(true);
     setMessage("");
     try {
-      const date = String(values.get("date"));
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
-        throw new Error("Choose a valid date");
       await provider.create("tasks", {
         data: {
           contact_id: contact.id,
           type: String(values.get("kind")),
-          text: String(values.get("text")).trim(),
+          text: reminder,
           due_date: new Date(date + "T12:00:00Z").toISOString(),
         },
       });
       setMessage("Key date saved.");
       form.reset();
       refresh();
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Unable to save key date.",
-      );
+    } catch {
+      setMessage("Unable to save key date. Try again.");
     } finally {
       setPending(false);
     }
   }
   return (
-    <section aria-labelledby="presence-title">
-      <h2 id="presence-title" className="text-2xl font-semibold">
-        Personal Relationships
-      </h2>
-      <p className="my-3 max-w-prose">
-        Stay present for the people who matter. Keep birthdays, key dates,
-        personal notes and how you met together.
+    <>
+      <h3>Context</h3>
+      <p className="whitespace-pre-wrap">
+        {text(contact.background) || "No authored context recorded."}
       </p>
-      <Link to="/contacts" className="text-[#346356] underline">
-        Manage personal contacts
-      </Link>
-      {contacts.isPending && (
-        <p role="status">Loading personal relationships…</p>
+      <h3>Last touch</h3>
+      <section aria-label="Last-touch timeline">
+        <p className="prm-muted">No touch history available.</p>
+      </section>
+      {typeof contact.cadence_days === "number" && (
+        <p className="prm-muted">
+          Preferred cadence: every {contact.cadence_days} days.
+        </p>
       )}
-      {(contacts.error || notes.error || dates.error) && (
-        <p role="alert">Unable to load personal relationship details.</p>
+      <h3>Your notes</h3>
+      <QueryState query={notes} empty="No authored notes recorded." />
+      {ready(notes) && (
+        <ul>
+          {notes.data
+            ?.filter((n) => sameId(n.contact_id, contact.id))
+            .map((n) => (
+              <li key={n.id} className="whitespace-pre-wrap">
+                {text(n.text)}
+              </li>
+            ))}
+        </ul>
       )}
-      {!contacts.isPending && !contacts.error && !personal.length && (
-        <p className="my-6">No personal relationships added yet.</p>
+      <h3>{personal ? "Birthdays & key dates" : "Open commitments"}</h3>
+      <QueryState query={dates} empty="No dates or commitments recorded." />
+      {ready(dates) && (
+        <ul>
+          {dates.data
+            ?.filter((t) => sameId(t.contact_id, contact.id) && !t.done_date)
+            .map((t) => (
+              <li key={t.id}>
+                {text(t.text)}{" "}
+                {text(t.due_date) && (
+                  <time dateTime={text(t.due_date)}>
+                    {text(t.due_date).slice(0, 10)}
+                  </time>
+                )}
+              </li>
+            ))}
+        </ul>
       )}
-      <p role="status">{message}</p>
-      <div className="mt-6 grid gap-6 md:grid-cols-2">
-        {personal.map((c) => (
-          <article
-            key={c.id}
-            className="rounded border border-[#DDE3DD] bg-white p-5"
-          >
-            <h3 className="text-xl font-medium">
-              <Link to={`/contacts/${c.id}/show`}>
-                {String(c.first_name ?? "")} {String(c.last_name ?? "")}
-              </Link>
-            </h3>
-            <p className="my-2 capitalize">
-              {String(c.classification)} · {String(c.cadence_days ?? 90)} day
-              touchpoint cadence
-            </p>
-            <h4 className="mt-4 font-medium">
-              How we met &amp; personal context
-            </h4>
-            <p className="whitespace-pre-wrap">
-              {String(c.background || "No personal context recorded.")}
-            </p>
-            <h4 className="mt-4 font-medium">Personal notes</h4>
-            <ul>
-              {notes.data
-                ?.filter((n) => n.contact_id === c.id)
-                .slice(0, 5)
-                .map((n) => (
-                  <li key={n.id} className="mt-2 whitespace-pre-wrap">
-                    {String(n.text)}
-                  </li>
-                ))}
-            </ul>
-            <h4 className="mt-4 font-medium">Birthdays &amp; key dates</h4>
-            <ul>
-              {dates.data
-                ?.filter((t) => t.contact_id === c.id && !t.done_date)
-                .map((t) => (
-                  <li key={t.id} className="mt-2">
-                    {String(t.text)} ·{" "}
-                    <time dateTime={String(t.due_date)}>
-                      {String(t.due_date).slice(0, 10)}
-                    </time>
-                  </li>
-                ))}
-            </ul>
-            <form
-              className="mt-4 space-y-3"
-              onSubmit={(e) => void addDate(e, c)}
-            >
-              <label className="block">
-                Kind
-                <select name="kind" className="block w-full rounded border p-2">
-                  <option value="birthday">Birthday</option>
-                  <option value="key_date">Key date</option>
-                </select>
-              </label>
-              <label className="block">
-                Date
-                <input
-                  name="date"
-                  type="date"
-                  required
-                  className="block w-full rounded border p-2"
-                />
-              </label>
-              <label className="block">
-                Reminder
-                <input
-                  name="text"
-                  required
-                  maxLength={500}
-                  className="block w-full rounded border p-2"
-                />
-              </label>
-              <button
-                disabled={pending}
-                className="rounded border border-[#346356] px-3 py-2 text-[#346356] focus-visible:outline-2"
-              >
-                Save key date
-              </button>
-            </form>
-          </article>
-        ))}
-      </div>
-    </section>
+      {personal && (
+        <form onSubmit={(e) => void addDate(e)}>
+          <h3>Add a key date</h3>
+          <label>
+            Kind
+            <select name="kind">
+              <option value="birthday">Birthday</option>
+              <option value="key_date">Key date</option>
+            </select>
+          </label>
+          <label>
+            Date
+            <input name="date" type="date" required />
+          </label>
+          <label>
+            Reminder
+            <input name="text" required maxLength={500} />
+          </label>
+          <button disabled={pending}>Save key date</button>
+          <p role="status">{message}</p>
+        </form>
+      )}
+    </>
   );
 }
