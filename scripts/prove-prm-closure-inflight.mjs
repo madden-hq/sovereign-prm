@@ -7,11 +7,13 @@ const { fileURLToPath } = await import("node:url");
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const deadline = Date.now() + 55000;
 const children = new Set();
+let stage = "setup";
+let lastCode = "none";
 const requireProof = (value) => {
   if (!value) throw new Error();
 };
 const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
-function psql(sql, args = []) {
+function psql(sql, args = [], applicationName = "prm_ci_observer") {
   requireProof(Date.now() < deadline);
   const child = spawn(
     "psql",
@@ -29,6 +31,8 @@ function psql(sql, args = []) {
       "postgres",
       "-v",
       "ON_ERROR_STOP=1",
+      "-v",
+      "VERBOSITY=sqlstate",
       ...args,
     ],
     {
@@ -39,6 +43,7 @@ function psql(sql, args = []) {
         PATH: process.env.PATH,
         PGPASSWORD: "postgres",
         PGCONNECT_TIMEOUT: "3",
+        PGAPPNAME: applicationName,
         CI: "true",
         GITHUB_ACTIONS: "true",
       },
@@ -73,6 +78,9 @@ function psql(sql, args = []) {
       clearTimeout(timer);
       clearTimeout(killTimer);
       children.delete(job);
+      if (code !== 0)
+        lastCode =
+          err.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5})\b/)?.[1] ?? "none";
       resolve({
         ok: !failed && code === 0,
         truth: out.trim() === "t",
@@ -89,29 +97,66 @@ function psql(sql, args = []) {
 const catalog = (setting) => `EXISTS (SELECT FROM pg_db_role_setting s
   JOIN pg_database d ON d.oid=s.setdatabase WHERE d.datname=current_database()
   AND s.setrole=0 AND 'default_transaction_read_only=${setting}'=ANY(s.setconfig))`;
-const writer = () =>
-  psql(`SET application_name='prm_ci_inflight'; BEGIN READ WRITE;
-  LOCK TABLE prm.contacts IN ROW EXCLUSIVE MODE; SELECT pg_sleep(2); COMMIT;`);
-async function awaitLock() {
-  for (let i = 0; i < 20; i++) {
+const writer = (applicationName, lastName) =>
+  psql(
+    `BEGIN READ WRITE;
+  -- gset fails unless the current handoff leaves exactly one trusted Pat.
+  SELECT user_id::text AS pat_sub,
+    json_build_object('sub', user_id, 'role', 'prm_pat')::text AS pat_claims
+    FROM prm.trusted_identities WHERE capability='pat' \\gset
+  SET LOCAL ROLE prm_pat;
+  SET LOCAL request.jwt.claim.sub TO :'pat_sub';
+  SET LOCAL request.jwt.claims TO :'pat_claims';
+  INSERT INTO prm.contacts(first_name, last_name, classification)
+    VALUES ('Fictional Inflight', '${lastName}', 'friend');
+  SELECT pg_sleep(4); COMMIT;`,
+    [],
+    applicationName,
+  );
+async function awaitLock(applicationName) {
+  for (let i = 0; i < 40; i++) {
     const result = await psql(`SELECT EXISTS (SELECT FROM pg_locks l
-      JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='prm_ci_inflight'
+      JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='${applicationName}'
       AND l.relation='prm.contacts'::regclass AND l.mode='RowExclusiveLock' AND l.granted);`);
     requireProof(result.ok);
     if (result.truth) return;
-    if (i < 19) await pause();
+    if (i < 39) await pause();
+  }
+  throw new Error();
+}
+async function awaitClosureWait() {
+  for (let i = 0; i < 40; i++) {
+    const result =
+      await psql(`SELECT EXISTS (SELECT FROM pg_stat_activity closer
+      JOIN pg_locks waiting ON waiting.pid=closer.pid
+      JOIN pg_locks held ON held.locktype=waiting.locktype
+        AND held.database=waiting.database AND held.relation=waiting.relation
+      JOIN pg_stat_activity writer ON writer.pid=held.pid
+      WHERE closer.application_name='prm_ci_close'
+        AND closer.state='active' AND closer.wait_event_type='Lock'
+        AND position('$prm_close$' in closer.query)>0
+        AND waiting.relation='prm.contacts'::regclass
+        AND waiting.mode='AccessExclusiveLock' AND NOT waiting.granted
+        AND writer.application_name='prm_ci_inflight_second'
+        AND held.mode='RowExclusiveLock' AND held.granted
+        AND writer.pid=ANY(pg_blocking_pids(closer.pid)));`);
+    requireProof(result.ok);
+    if (result.truth) return;
+    if (i < 39) await pause();
   }
   throw new Error();
 }
 try {
-  const first = writer();
-  await awaitLock();
+  stage = "timeout-writer";
+  const first = writer("prm_ci_inflight_first", "Timeout Fixture");
+  await awaitLock("prm_ci_inflight_first");
   const closed = await psql(`\\set VERBOSITY sqlstate
 BEGIN READ WRITE; SET LOCAL statement_timeout='250ms'; SET LOCAL lock_timeout='8s';
 \\ir supabase/prm-activation/05-close.sql
 COMMIT;`);
   requireProof(closed.canceled);
   requireProof((await first).ok);
+  stage = "timeout-rollback-state";
   const rollback = await psql(`SELECT ${catalog("off")}
     AND pg_has_role('authenticator','prm_pat','MEMBER')
     AND has_schema_privilege('prm_pat','prm','USAGE')
@@ -121,22 +166,32 @@ COMMIT;`);
       ON t.tgrelid=m.relation_oid AND t.tgname='prm_legacy_freeze_guard'
       WHERE t.oid IS NULL OR t.tgenabled IS DISTINCT FROM 'A');`);
   requireProof(rollback.ok && rollback.truth);
-  const second = writer();
-  await awaitLock();
-  const start = performance.now();
-  const retained = await psql("", [
-    "-f",
-    "supabase/prm-activation/runtime-retention-proof.psql",
-  ]);
-  requireProof(retained.ok && performance.now() - start >= 500);
+  stage = "retention-writer";
+  const second = writer("prm_ci_inflight_second", "Drain Fixture");
+  await awaitLock("prm_ci_inflight_second");
+  const retention = psql(
+    "",
+    ["-f", "supabase/prm-activation/runtime-retention-proof.psql"],
+    "prm_ci_close",
+  );
+  stage = "closure-wait-observation";
+  await awaitClosureWait();
+  stage = "retention-result";
+  requireProof((await retention).ok);
   requireProof((await second).ok);
+  stage = "retained-inflight-rows";
   const final = await psql(
-    `SELECT ${catalog("on")} AND NOT pg_has_role('authenticator','prm_pat','MEMBER');`,
+    `SELECT ${catalog("on")} AND NOT pg_has_role('authenticator','prm_pat','MEMBER')
+      AND current_setting('default_transaction_read_only')='on'
+      AND (SELECT count(*) FROM prm.contacts WHERE first_name='Fictional Inflight'
+        AND last_name='Timeout Fixture' AND classification='friend')=1
+      AND (SELECT count(*) FROM prm.contacts WHERE first_name='Fictional Inflight'
+        AND last_name='Drain Fixture' AND classification='friend')=1;`,
   );
   requireProof(final.ok && final.truth);
   process.stdout.write("PASS closure timeout rollback and drained retention\n");
 } catch {
-  console.error("FAIL");
+  console.error(`FAIL closure stage=${stage} SQLSTATE=${lastCode}`);
   process.exitCode = 1;
 } finally {
   const remaining = [...children];

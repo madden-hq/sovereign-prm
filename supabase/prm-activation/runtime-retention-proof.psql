@@ -200,6 +200,19 @@ BEGIN
     IF guard_function IS NULL OR pg_catalog.to_regclass('prm.legacy_freeze_manifest') IS NULL THEN
         RAISE EXCEPTION 'Retained legacy freeze function and manifest required';
     END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_language l ON l.oid = p.prolang
+        WHERE p.oid = guard_function AND l.lanname = 'plpgsql'
+          AND p.prosrc = 'BEGIN RAISE EXCEPTION ''SYSA-680 legacy writes frozen'' USING ERRCODE = ''25006''; END;'
+          AND p.prokind = 'f' AND p.pronargs = 0 AND p.pronargdefaults = 0
+          AND p.prorettype = 'pg_catalog.trigger'::regtype
+          AND NOT p.prosecdef AND NOT p.proretset AND NOT p.proisstrict
+          AND NOT p.proleakproof AND p.provolatile = 'v'
+          AND p.proconfig = ARRAY['search_path=pg_catalog']::text[]
+    ) THEN
+        RAISE EXCEPTION 'Legacy freeze function definition mismatch';
+    END IF;
     IF EXISTS (SELECT 1 FROM prm.legacy_freeze_manifest m FULL JOIN (
         SELECT c.oid, n.nspname, c.relname FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -210,6 +223,9 @@ BEGIN
            OR m.schema_name IS DISTINCT FROM c.nspname
            OR m.table_name IS DISTINCT FROM c.relname OR t.oid IS NULL
            OR t.tgisinternal IS DISTINCT FROM false
+           OR t.tgqual IS NOT NULL OR t.tgnargs <> 0
+           OR t.tgargs IS DISTINCT FROM ''::bytea
+           OR t.tgattr IS DISTINCT FROM ''::int2vector
            OR t.tgenabled IS DISTINCT FROM 'A' OR t.tgtype IS DISTINCT FROM 62
            OR t.tgfoid IS DISTINCT FROM guard_function
            OR pg_catalog.obj_description(t.oid, 'pg_trigger') IS DISTINCT FROM 'SYSA-680 legacy freeze v1') THEN

@@ -173,6 +173,31 @@ jobs:
           END;
           $verify$;
           SQL
+      - name: Reject retained freeze function drift atomically
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL statement_timeout='20s';
+          SET LOCAL lock_timeout='8s';
+          CREATE OR REPLACE FUNCTION prm.refuse_legacy_write() RETURNS trigger
+          LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog
+          AS 'BEGIN RETURN NULL; END;';
+          \set ON_ERROR_STOP off
+          \ir supabase/prm-activation/05-close.sql
+          \set drift_error :ERROR
+          \set drift_state :SQLSTATE
+          \set ON_ERROR_STOP on
+          ROLLBACK;
+          SELECT :'drift_error' = 'true' AND :'drift_state' = 'P0001'
+            AND :'LAST_ERROR_MESSAGE' = 'Legacy freeze function definition mismatch'
+            AS drift_refused \gset
+          \if :drift_refused
+            \echo 'PASS changed freeze function rejected; tamper rolled back'
+          \else
+            \quit 3
+          \endif
+          SQL
       - name: Focused JWT API proof before retention
         id: api_before
         if: ${{ always() && steps.auth.outcome == 'success' && steps.sqlwrite.outcome == 'success' && steps.open.outcome == 'success' }}
