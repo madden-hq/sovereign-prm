@@ -13,7 +13,7 @@ EXCEPTION WHEN insufficient_privilege THEN RETURN -1;
 END; $$;
 CREATE FUNCTION pg_temp.denied(sql text) RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER AS $$
 BEGIN EXECUTE sql; RETURN false;
-EXCEPTION WHEN insufficient_privilege OR raise_exception OR check_violation THEN RETURN true;
+EXCEPTION WHEN insufficient_privilege OR raise_exception OR check_violation OR SQLSTATE '428C9' THEN RETURN true;
 END; $$;
 CREATE FUNCTION pg_temp.affected(sql text) RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE n bigint;
