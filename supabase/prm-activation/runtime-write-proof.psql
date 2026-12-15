@@ -99,7 +99,9 @@ BEGIN
     INSERT INTO prm.contacts(first_name, classification) VALUES ('Fictional denied', 'friend');
     RAISE EXCEPTION 'Expected unrelated RLS SQLSTATE 42501 refusal';
   EXCEPTION WHEN insufficient_privilege THEN
-    IF SQLERRM NOT LIKE '%row-level security%' THEN RAISE; END IF;
+    -- The CRM guard may reject the unrelated identity before RLS.
+    IF SQLERRM NOT LIKE '%row-level security%'
+       AND SQLERRM <> 'Unauthorized CRM guard invocation' THEN RAISE; END IF;
   END;
 END $unrelated$;
 RESET ROLE;
