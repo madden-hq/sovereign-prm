@@ -10,7 +10,7 @@ SELECT :'retention_ci' = 'true' AND :'retention_actions' = 'true' AS retention_h
   \echo 'Requires CI=true AND GITHUB_ACTIONS=true'
   \quit 3
 \endif
--- Prove all four roles hit the freeze trigger while the catalog default is OFF.
+-- Before closure, prove all four roles hit the freeze trigger while the catalog default is OFF.
 BEGIN READ WRITE;
 SET LOCAL statement_timeout = '20s';
 SET LOCAL lock_timeout = '8s';
@@ -57,6 +57,22 @@ COMMIT;
 BEGIN READ WRITE;
 SET LOCAL statement_timeout = '20s';
 SET LOCAL lock_timeout = '8s';
+-- Prove the revoked prm_pat SET path before testing the three reachable roles.
+DO $revoked_role_proof$
+BEGIN
+  IF pg_has_role('authenticator', 'prm_pat', 'MEMBER') IS DISTINCT FROM false
+    OR pg_has_role(current_user, 'prm_pat', 'SET') IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'prm_pat membership or SET path remains after closure';
+  END IF;
+  BEGIN
+    EXECUTE 'SET LOCAL ROLE prm_pat';
+    RAISE EXCEPTION 'SET LOCAL ROLE prm_pat unexpectedly succeeded after closure';
+  EXCEPTION WHEN SQLSTATE '42501' THEN
+    IF SQLERRM IS DISTINCT FROM 'permission denied to set role "prm_pat"' THEN
+      RAISE;
+    END IF;
+  END;
+END $revoked_role_proof$;
 GRANT USAGE ON SCHEMA public TO authenticated, anon, service_role, prm_pat;
 GRANT INSERT, UPDATE, DELETE, TRUNCATE ON public.prm_runtime_legacy
   TO authenticated, anon, service_role, prm_pat;
@@ -68,7 +84,7 @@ DECLARE
   role_name text;
   statement text;
 BEGIN
-  FOREACH role_name IN ARRAY ARRAY['authenticated', 'anon', 'service_role', 'prm_pat'] LOOP
+  FOREACH role_name IN ARRAY ARRAY['authenticated', 'anon', 'service_role'] LOOP
     EXECUTE format('SET LOCAL ROLE %I', role_name);
     FOREACH statement IN ARRAY ARRAY[
       $q$INSERT INTO public.prm_runtime_legacy VALUES (2, 'fictional')$q$,
@@ -249,4 +265,4 @@ BEGIN
     END LOOP;
 END $retained_freeze$;
 COMMIT;
-\echo 'SQL retained-data closure and fingerprints PASS; old JWT/API and concurrency proof remain separate.'
+\echo 'SQL closure PASS: four-role freeze before, three reachable-role freeze after plus revoked prm_pat SET refusal; retained data and fingerprints PASS; old JWT/API and concurrency proof remain separate.'
