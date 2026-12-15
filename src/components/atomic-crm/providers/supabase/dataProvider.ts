@@ -34,26 +34,39 @@ const patPayload = (
   data: Record<string, unknown>,
   operation: "insert" | "update",
 ) => {
-  const tables: Record<string, {
-    writer: string;
-    columns: { name: string; writer: string; insert: string; update: string }[];
-  }> = columnContract.tables;
+  const tables: Record<
+    string,
+    {
+      writer: string;
+      columns: {
+        name: string;
+        writer: string;
+        insert: string;
+        update: string;
+      }[];
+    }
+  > = columnContract.tables;
   const table = Object.hasOwn(tables, resource) ? tables[resource] : undefined;
   if (
-    !table || table.writer !== "pat" ||
-    resource === "dedupe_decisions" || resource === "dismissed_paths"
+    !table ||
+    table.writer !== "pat" ||
+    resource === "dedupe_decisions" ||
+    resource === "dismissed_paths"
   ) {
     return forbidden();
   }
   return Object.fromEntries(
     table.columns
-      .filter(column => column.writer === "pat" && column[operation] === "owner_only")
-      .filter(column => Object.hasOwn(data, column.name))
-      .map(column => [column.name, data[column.name]]),
+      .filter(
+        (column) =>
+          column.writer === "pat" && column[operation] === "owner_only",
+      )
+      .filter((column) => Object.hasOwn(data, column.name))
+      .map((column) => [column.name, data[column.name]]),
   );
 };
 
-const getBaseDataProvider = () => {
+const getBaseDataProvider = (): DataProvider => {
   const provider = supabaseDataProvider({
     instanceUrl: config.supabaseUrl!,
     apiKey: config.supabasePublishableKey!,
@@ -63,15 +76,21 @@ const getBaseDataProvider = () => {
   });
   return {
     ...provider,
-    create: (resource, params) => provider.create(resource, {
-      ...params, data: patPayload(resource, params.data, "insert"),
-    }),
-    update: (resource, params) => provider.update(resource, {
-      ...params, data: patPayload(resource, params.data, "update"),
-    }),
-    updateMany: (resource, params) => provider.updateMany(resource, {
-      ...params, data: patPayload(resource, params.data, "update"),
-    }),
+    create: (resource, params) =>
+      provider.create(resource, {
+        ...params,
+        data: patPayload(resource, params.data, "insert"),
+      }),
+    update: (resource, params) =>
+      provider.update(resource, {
+        ...params,
+        data: patPayload(resource, params.data, "update"),
+      }),
+    updateMany: (resource, params) =>
+      provider.updateMany(resource, {
+        ...params,
+        data: patPayload(resource, params.data, "update"),
+      }),
     delete: async () => forbidden(),
     deleteMany: async () => forbidden(),
   } satisfies DataProvider;
@@ -82,7 +101,9 @@ const processCompanyLogo = async (params: any) => {
   return { ...params, data };
 };
 
-const processContactAvatar = async <T extends { data: any }>(params: T): Promise<T> => {
+const processContactAvatar = async <T extends { data: any }>(
+  params: T,
+): Promise<T> => {
   const { avatar: _avatar, ...data } = params.data;
   return { ...params, data };
 };
@@ -130,7 +151,9 @@ const getDataProviderWithCustomMethods = () => {
       return baseDataProvider.getOne(resource, params);
     },
 
-    async signUp(_data: SignUpData): Promise<{ id: string; email: string; password: string }> {
+    async signUp(
+      _data: SignUpData,
+    ): Promise<{ id: string; email: string; password: string }> {
       return forbidden();
     },
     async salesCreate(_body: SalesFormData): Promise<Sale> {
@@ -189,7 +212,10 @@ const getDataProviderWithCustomMethods = () => {
       }
       return data ?? [];
     },
-    async mergeContacts(_sourceId: Identifier, _targetId: Identifier) {
+    async mergeContacts(
+      _sourceId: Identifier,
+      _targetId: Identifier,
+    ): Promise<void> {
       return forbidden();
     },
     async getConfiguration(): Promise<ConfigurationContextValue> {

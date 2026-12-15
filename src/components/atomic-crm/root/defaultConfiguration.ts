@@ -10,7 +10,7 @@ export const defaultLightModeLogo = lightModeLogo;
 
 export const defaultCurrency = "USD";
 
-export const defaultTitle = "Atomic CRM";
+export const defaultTitle = "Sovereign PRM";
 
 export const defaultCompanySectors = [
   { value: "communication-services", label: "Communication Services" },
@@ -27,15 +27,16 @@ export const defaultCompanySectors = [
 ];
 
 export const defaultDealStages = [
-  { value: "opportunity", label: "Opportunity" },
-  { value: "proposal-sent", label: "Proposal Sent" },
-  { value: "in-negociation", label: "In Negotiation" },
-  { value: "won", label: "Won" },
-  { value: "lost", label: "Lost" },
-  { value: "delayed", label: "Delayed" },
+  { value: "Target", label: "Target" },
+  { value: "Warm_Intro_Requested", label: "Warm Intro Requested" },
+  { value: "First_Meeting", label: "First Meeting" },
+  { value: "Partner_Pitch_Data_Room", label: "Partner Pitch / Data Room" },
+  { value: "Soft_Circle", label: "Soft Circle" },
+  { value: "Term_Sheet_Docs", label: "Term Sheet / Docs" },
+  { value: "Wired", label: "Wired" },
 ];
 
-export const defaultDealPipelineStatuses = ["won"];
+export const defaultDealPipelineStatuses = ["Wired"];
 
 export const defaultDealCategories = [
   { value: "other", label: "Other" },
