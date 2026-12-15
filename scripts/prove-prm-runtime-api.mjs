@@ -7,6 +7,10 @@ if (process.argv.length !== 3 || !["before", "after"].includes(phase)) {
   console.error("FAIL runtime API proof");
   process.exit(1);
 }
+let stage = "setup";
+let status = 0;
+let code = "none";
+let requestNumber = 0;
 try {
   const { readFileSync, writeFileSync } = await import("node:fs");
   const { randomBytes } = await import("node:crypto");
@@ -54,6 +58,9 @@ try {
     profile = "prm",
     token = accessToken,
   ) => {
+    stage = `rest-${++requestNumber}-${method}`;
+    status = 0;
+    code = "none";
     const response = await fetch(`http://127.0.0.1:54341/rest/v1/${path}`, {
       method,
       redirect: "error",
@@ -68,7 +75,19 @@ try {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (!expected.includes(response.status)) throw new Error();
+    status = response.status;
+    if (!expected.includes(response.status)) {
+      const result = await response
+        .clone()
+        .json()
+        .catch(() => null);
+      if (
+        typeof result?.code === "string" &&
+        /^[A-Z0-9_]{1,32}$/.test(result.code)
+      )
+        code = result.code;
+      throw new Error();
+    }
     return response;
   };
   const unrelatedPath = join(temp, "prm-unrelated-auth-session.json");
@@ -80,6 +99,14 @@ try {
     if (typeof serviceKey !== "string" || !serviceKey) throw new Error();
     const password = randomBytes(32).toString("base64url");
     const auth = async (path, body, key) => {
+      stage =
+        path === "admin/users"
+          ? "unrelated-create"
+          : path === "token?grant_type=password"
+            ? "unrelated-login"
+            : "unrelated-refresh";
+      status = 0;
+      code = "none";
       const response = await fetch(`http://127.0.0.1:54341/auth/v1/${path}`, {
         method: "POST",
         redirect: "error",
@@ -91,6 +118,7 @@ try {
         },
         body: JSON.stringify(body),
       });
+      status = response.status;
       if (!response.ok) throw new Error();
       return response.json();
     };
@@ -205,6 +233,7 @@ try {
     (typeof value === "string" && /^[0-9]+$/.test(value));
   const proofPath = join(temp, "prm-runtime-api-proof.json");
   if (phase === "before") {
+    stage = "seed-pat";
     sql(`BEGIN READ WRITE; SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s';
 INSERT INTO prm.trusted_identities(user_id, capability) VALUES ('${userId}', 'pat');
 INSERT INTO prm.sales(user_id, first_name, last_name, email, disabled)
@@ -214,6 +243,7 @@ VALUES ('${userId}', 'API', 'Fixture', 'api-fixture@prm.invalid', false); COMMIT
       background: "Fictional API persisted edit",
     });
     const rows = await (await request(filter, "GET", [200])).json();
+    stage = "verify-pat-rows";
     if (
       !Array.isArray(rows) ||
       rows.length !== 2 ||
@@ -253,6 +283,7 @@ VALUES ('${userId}', 'API', 'Fixture', 'api-fixture@prm.invalid', false); COMMIT
       new Set(proof.ids).size !== 2
     )
       throw new Error();
+    stage = "retained-pat-rows";
     const result =
       sql(`BEGIN READ ONLY; SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s';
 SELECT (SELECT count(*) = 2 AND count(DISTINCT classification) = 2
@@ -283,6 +314,7 @@ AND EXISTS (SELECT 1 FROM auth.users WHERE id = '${userId}'); COMMIT;`);
     });
   }
   await negative("contacts", "GET");
+  stage = "unchanged-unrelated";
   const unchanged =
     sql(`BEGIN READ ONLY; SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s';
 SELECT NOT EXISTS (SELECT 1 FROM prm.trusted_identities WHERE user_id = '${unrelated.userId}')
@@ -296,6 +328,8 @@ FROM prm.contacts WHERE id IN ('${savedProof.ids[0]}', '${savedProof.ids[1]}'));
   if (unchanged !== "t") throw new Error();
   process.stdout.write(`PASS ${phase}\n`);
 } catch {
-  console.error("FAIL runtime API proof");
+  console.error(
+    `FAIL runtime API proof stage=${stage} HTTP=${status} code=${code}`,
+  );
   process.exitCode = 1;
 }
