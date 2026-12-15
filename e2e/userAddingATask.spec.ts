@@ -47,7 +47,9 @@ test.describe("user adding a task", () => {
 
     await expect(page).toHaveTitle(/Atomic CRM|Sovereign PRM/);
     await expect(
-      page.getByRole("heading", { name: "Sovereign PRM", exact: true }),
+      page
+        .getByRole("main", { name: "Relationship workspace" })
+        .getByRole("heading", { name: "Sovereign PRM", exact: true }),
     ).toBeVisible();
 
     await menu.goToContacts();
@@ -90,7 +92,9 @@ test.describe("user adding a task", () => {
       await menu.goToDashboard();
 
       await expect(
-        page.getByRole("heading", { name: "Sovereign PRM", exact: true }),
+        page
+          .getByRole("main", { name: "Relationship workspace" })
+          .getByRole("heading", { name: "Sovereign PRM", exact: true }),
       ).toBeVisible();
       // Persisted task remains reachable through the new relationship workspace.
       await menu.goToContacts();

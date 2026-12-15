@@ -32,7 +32,9 @@ test("provisioned Pat completes the PRM contact walkthrough", async ({
   await page.getByLabel("Password").fill("password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Sovereign PRM", exact: true }),
+    page
+      .getByRole("main", { name: "Relationship workspace" })
+      .getByRole("heading", { name: "Sovereign PRM", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("prm-walkthrough.png"),

@@ -144,7 +144,10 @@ export const PrmWorkspace = () => {
     }
   };
   return (
-    <main className="min-h-screen bg-[#FAFAF7] p-4 text-[#132A2A] sm:p-8">
+    <main
+      aria-label="Relationship workspace"
+      className="min-h-screen bg-[#FAFAF7] p-4 text-[#132A2A] sm:p-8"
+    >
       <header className="mb-8 border-b border-[#DDE3DD] pb-5">
         <h1 className="text-3xl font-semibold">Sovereign PRM</h1>
         <div
