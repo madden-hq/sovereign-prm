@@ -90,13 +90,20 @@ try {
     }
     return response;
   };
+  const { SERVICE_ROLE_KEY: serviceKey } = JSON.parse(
+    readFileSync(join(temp, "prm-status.json"), "utf8"),
+  );
+  if (
+    typeof serviceKey !== "string" ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(serviceKey) ||
+    JSON.parse(
+      Buffer.from(serviceKey.split(".")[1], "base64url").toString("utf8"),
+    ).role !== "service_role"
+  )
+    throw new Error();
   const unrelatedPath = join(temp, "prm-unrelated-auth-session.json");
   let unrelated;
   if (phase === "before") {
-    const { SERVICE_ROLE_KEY: serviceKey } = JSON.parse(
-      readFileSync(join(temp, "prm-status.json"), "utf8"),
-    );
-    if (typeof serviceKey !== "string" || !serviceKey) throw new Error();
     const password = randomBytes(32).toString("base64url");
     const auth = async (path, body, key) => {
       stage =
@@ -340,6 +347,38 @@ AND count(DISTINCT classification) = 2
 AND bool_and(classification IN ('friend', 'professional'))
 FROM prm.contacts WHERE id IN ('${savedProof.ids[0]}', '${savedProof.ids[1]}')); COMMIT;`);
   if (unchanged !== "t") throw new Error();
+  const telemetryRequest = (path, method, expected, body) =>
+    request(path, method, expected, body, "telemetry", serviceKey);
+  const verifyTelemetry = async () => {
+    const rows = await (
+      await telemetryRequest("prm_runtime_legacy?order=id", "GET", [200])
+    ).json();
+    if (
+      !Array.isArray(rows) ||
+      rows.length !== 1 ||
+      rows[0]?.id !== 1 ||
+      rows[0]?.value !== "synthetic telemetry" ||
+      Object.keys(rows[0]).length !== 2
+    )
+      throw new Error();
+  };
+  await verifyTelemetry();
+  for (const [path, method, body] of [
+    ["prm_runtime_legacy", "POST", { id: 2, value: "fictional changed" }],
+    ["prm_runtime_legacy?id=eq.1", "PATCH", { value: "fictional changed" }],
+    ["prm_runtime_legacy?id=eq.1", "DELETE", undefined],
+  ]) {
+    const result = await (
+      await telemetryRequest(path, method, [405], body)
+    ).json();
+    if (
+      result.code !== "25006" ||
+      result.message !== "SYSA-680 legacy writes frozen"
+    )
+      throw new Error();
+  }
+  await verifyTelemetry();
+  process.stdout.write(`PASS telemetry REST ${phase}\n`);
   process.stdout.write(`PASS ${phase}\n`);
 } catch {
   console.error(
