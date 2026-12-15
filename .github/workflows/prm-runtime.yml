@@ -1,4 +1,4 @@
-name: PRM frozen-default scoped Auth exception
+name: PRM legacy freeze runtime proof
 
 on:
   pull_request:
@@ -26,58 +26,73 @@ jobs:
             echo 'startup failed'
             exit 1
           fi
-      - name: Freeze database and activate isolated role
+      - name: Freeze database default and activate isolated role
         id: role
         shell: bash
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
-          ALTER DATABASE postgres SET default_transaction_read_only=on;
-          SQL
-          umask 077
-          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-auth-preoverride.json" <<'SQL'
-          SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY s.setdatabase, s.setrole), '[]'::jsonb)
-          FROM pg_catalog.pg_db_role_setting s
-          WHERE s.setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = 'postgres')
-            AND s.setrole = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin');
-          SQL
-          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-auth-rolconfig.json" <<'SQL'
-          SELECT COALESCE(to_jsonb(rolconfig), 'null'::jsonb) FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin';
-          SQL
-          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN READ WRITE;
-          SET LOCAL statement_timeout='10s';
+          SET LOCAL lock_timeout='10s';
+          SET LOCAL statement_timeout='20s';
+          ALTER DATABASE postgres SET default_transaction_read_only=on;
           \ir supabase/prm-activation/01-role.sql
-          DO $guard$
-          BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin') OR EXISTS (
-              SELECT 1 FROM pg_catalog.pg_db_role_setting s, unnest(s.setconfig) setting
-              WHERE s.setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = 'postgres')
-                AND s.setrole = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin')
-                AND setting LIKE 'default_transaction_read_only=%'
-            ) THEN
-              RAISE EXCEPTION 'Preexisting scoped Auth readonly setting or missing role';
-            END IF;
-          END;
-          $guard$;
-          ALTER ROLE supabase_auth_admin IN DATABASE postgres SET default_transaction_read_only=off;
           COMMIT;
           SQL
-          echo 'PASS frozen-default role activation'
-      - name: Restart hosted CI Auth and await readiness
+          umask 077
+          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-roles-before.json" <<'SQL'
+          SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname), '[]'::jsonb)
+          FROM (SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                       rolreplication, rolcanlogin, rolinherit, rolconfig
+                FROM pg_catalog.pg_roles WHERE rolname <> 'prm_pat') r;
+          SQL
+      - name: Hosted SQL fixture and write proof (SQL only)
+        id: sqlwrite
         shell: bash
         run: |
-          mapfile -t containers < <(docker ps --filter name=supabase_auth_ --format '{{.ID}}')
-          if [[ "${#containers[@]}" -ne 1 ]]; then
-            echo 'Auth container count failed'
-            exit 1
-          fi
-          docker restart "${containers[0]}" >/dev/null 2>&1
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-fixture.psql
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-write-proof.psql
+      - name: Freeze legacy tables and open database write window
+        id: open
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL lock_timeout='10s';
+          SET LOCAL statement_timeout='20s';
+          \ir supabase/prm-activation/06-legacy-freeze.sql
+          \ir supabase/prm-activation/04-audit.sql
+          ALTER DATABASE postgres SET default_transaction_read_only=off;
+          COMMIT;
+          SQL
+      - name: Verify active database write window
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF current_setting('default_transaction_read_only') <> 'off' THEN
+              RAISE EXCEPTION 'Active database write window missing';
+            END IF;
+          END;
+          $verify$;
+          SQL
+      - name: Restart hosted CI Auth and REST and await readiness
+        shell: bash
+        run: |
+          for prefix in supabase_auth_ supabase_rest_; do
+            mapfile -t containers < <(docker ps --filter "name=$prefix" --format '{{.ID}}')
+            if [[ "${#containers[@]}" -ne 1 ]]; then
+              echo 'Service container count failed'
+              exit 1
+            fi
+            docker restart "${containers[0]}" >/dev/null 2>&1
+          done
           if ! timeout 30s bash -c 'until curl --fail --silent --max-time 1 http://127.0.0.1:54341/auth/v1/health >/dev/null 2>&1; do sleep 1; done'; then
             echo 'Auth readiness failed'
             exit 1
           fi
           echo 'PASS restarted Auth readiness'
-      - name: Exercise Auth with frozen database default
+      - name: Exercise Auth in legacy freeze database window
         id: auth
         shell: bash
         run: |
@@ -137,67 +152,37 @@ jobs:
             process.exitCode = 1;
           }
           JS
-      - name: Verify frozen catalog and scoped Auth exception
-        if: ${{ always() }}
+      - name: Verify unchanged roles after Auth and active write window
+        if: ${{ always() && steps.open.outcome == 'success' }}
         shell: bash
         run: |
-          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -v auth_rolconfig="$(cat "$RUNNER_TEMP/prm-auth-rolconfig.json")" -v auth_preoverride="$(cat "$RUNNER_TEMP/prm-auth-preoverride.json")" <<'SQL'
-          SELECT set_config('prm.auth_rolconfig', :'auth_rolconfig', false) IS NOT NULL;
-          SELECT set_config('prm.auth_preoverride', :'auth_preoverride', false) IS NOT NULL;
+          umask 077
+          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-roles-after-auth.json" <<'SQL'
+          SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname), '[]'::jsonb)
+          FROM (SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                       rolreplication, rolcanlogin, rolinherit, rolconfig
+                FROM pg_catalog.pg_roles WHERE rolname <> 'prm_pat') r;
+          SQL
+          cmp -s "$RUNNER_TEMP/prm-roles-before.json" "$RUNNER_TEMP/prm-roles-after-auth.json"
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
           DO $verify$
           BEGIN
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_catalog.pg_db_role_setting s
-              JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase
-              WHERE d.datname = 'postgres' AND s.setrole = 0
-                AND 'default_transaction_read_only=on' = ANY(s.setconfig)
-            ) THEN
-              RAISE EXCEPTION 'Frozen database default missing';
-            END IF;
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_catalog.pg_db_role_setting s
-              WHERE s.setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = 'postgres')
-                AND s.setrole = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin')
-                AND to_jsonb(s.setconfig) = (
-                  COALESCE(current_setting('prm.auth_preoverride')::jsonb -> 0 -> 'setconfig', '[]'::jsonb)
-                  || '["default_transaction_read_only=off"]'::jsonb
-                )
-            ) THEN
-              RAISE EXCEPTION 'Exact scoped Auth exception missing';
-            END IF;
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin'
-                AND COALESCE(to_jsonb(rolconfig), 'null'::jsonb) = current_setting('prm.auth_rolconfig')::jsonb
-            )
-              OR EXISTS (
-                SELECT 1 FROM pg_catalog.pg_roles r, unnest(r.rolconfig) setting
-                WHERE r.rolname = 'supabase_auth_admin'
-                  AND setting LIKE 'default_transaction_read_only=%'
-              ) THEN
-              RAISE EXCEPTION 'Existing Auth role readonly setting check failed';
+            IF current_setting('default_transaction_read_only') <> 'off' THEN
+              RAISE EXCEPTION 'Unexpected active database default';
             END IF;
           END;
           $verify$;
           SQL
-          echo 'PASS frozen catalog and scoped Auth exception'
-      - name: Hosted SQL fixture and write proof (SQL only)
-        id: sqlwrite
-        if: ${{ always() && steps.role.outcome == 'success' }}
-        shell: bash
-        run: |
-          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-fixture.psql
-          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-write-proof.psql
-      # The current reserved-role privilege failure remains real; never switch to superuser to manufacture green.
       - name: Focused JWT API proof before retention
         id: api_before
-        if: ${{ always() && steps.auth.outcome == 'success' && steps.sqlwrite.outcome == 'success' }}
+        if: ${{ always() && steps.auth.outcome == 'success' && steps.sqlwrite.outcome == 'success' && steps.open.outcome == 'success' }}
         shell: bash
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
           node scripts/prove-prm-runtime-api.mjs before
       - name: Hosted SQL retained-data proof (SQL only)
         id: retention
-        if: ${{ always() && steps.role.outcome == 'success' }}
+        if: ${{ always() && steps.open.outcome == 'success' && steps.api_before.outcome == 'success' }}
         shell: bash
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-retention-proof.psql
@@ -221,43 +206,38 @@ jobs:
           print("Auth read-only transaction occurrences:", logs.count("read-only transaction"))
           print("Auth SQLSTATE 25006 occurrences:", logs.count("25006"))
           ' || { echo 'Auth diagnostic unavailable'; exit 0; }
-      - name: Reset scoped Auth exception and prove frozen default
-        if: ${{ always() }}
+      - name: Close database window after failed proof
+        if: ${{ always() && steps.open.outcome == 'success' && steps.retention.outcome != 'success' }}
         shell: bash
         run: |
-          set -euo pipefail
-          umask 077
-          test -s "$RUNNER_TEMP/prm-auth-preoverride.json"
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN READ WRITE;
-          SET LOCAL statement_timeout='10s';
-          ALTER ROLE supabase_auth_admin IN DATABASE postgres RESET default_transaction_read_only;
+          SET LOCAL statement_timeout='20s';
+          SET LOCAL lock_timeout='8s';
+          \ir supabase/prm-activation/05-close.sql
           COMMIT;
           SQL
-          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-auth-restored.json" <<'SQL'
-          SELECT COALESCE(jsonb_agg(to_jsonb(s) ORDER BY s.setdatabase, s.setrole), '[]'::jsonb)
-          FROM pg_catalog.pg_db_role_setting s
-          WHERE s.setdatabase = (SELECT oid FROM pg_catalog.pg_database WHERE datname = 'postgres')
-            AND s.setrole = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin');
+      - name: Verify closed database default and unchanged roles
+        if: ${{ always() && steps.open.outcome == 'success' }}
+        shell: bash
+        run: |
+          umask 077
+          psql -X -qAt 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 >"$RUNNER_TEMP/prm-roles-after-close.json" <<'SQL'
+          SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname), '[]'::jsonb)
+          FROM (SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                       rolreplication, rolcanlogin, rolinherit, rolconfig
+                FROM pg_catalog.pg_roles WHERE rolname <> 'prm_pat') r;
           SQL
-          cmp -s "$RUNNER_TEMP/prm-auth-preoverride.json" "$RUNNER_TEMP/prm-auth-restored.json"
-          mapfile -t containers < <(docker ps --filter name=supabase_auth_ --format '{{.ID}}')
-          if [[ "${#containers[@]}" -ne 1 ]]; then
-            echo 'Auth cleanup container count failed'
-            exit 1
-          fi
-          docker restart "${containers[0]}" >/dev/null 2>&1
+          cmp -s "$RUNNER_TEMP/prm-roles-before.json" "$RUNNER_TEMP/prm-roles-after-close.json"
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
-          SET ROLE supabase_auth_admin;
           DO $verify$
           BEGIN
             IF current_setting('default_transaction_read_only') <> 'on' THEN
-              RAISE EXCEPTION 'Restored Auth readonly default missing';
+              RAISE EXCEPTION 'Unexpected active database default';
             END IF;
           END;
           $verify$;
           SQL
-          echo 'PASS exact scoped Auth reset and frozen default'
       - name: Stop isolated CI fixture
         if: ${{ always() }}
         run: npx supabase stop --workdir .supabase-prm-tests --no-backup >/dev/null 2>&1
