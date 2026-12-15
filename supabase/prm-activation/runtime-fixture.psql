@@ -1,0 +1,74 @@
+\set ON_ERROR_STOP on
+-- HOSTED CI ONLY. SQL fixture NOT Auth create/login proof; no runtime claim.
+\set fixture_ci ''
+\set fixture_actions ''
+\getenv fixture_ci CI
+\getenv fixture_actions GITHUB_ACTIONS
+SELECT :'fixture_ci' = 'true' AND :'fixture_actions' = 'true' AS fixture_hosted \gset
+\if :fixture_hosted
+\else
+  \echo 'Requires CI=true AND GITHUB_ACTIONS=true'
+  \quit 3
+\endif
+-- Runs after 01-role with database catalog default read-only already enabled.
+BEGIN READ WRITE;
+SET LOCAL statement_timeout = '8s';
+SET LOCAL lock_timeout = '2s';
+SET LOCAL idle_in_transaction_session_timeout = '15s';
+CREATE TABLE public.prm_runtime_legacy (id bigint PRIMARY KEY, value text);
+INSERT INTO public.prm_runtime_legacy VALUES (1, 'synthetic legacy');
+CREATE VIEW public.prm_runtime_view AS SELECT id, value FROM public.prm_runtime_legacy;
+CREATE SEQUENCE public.prm_runtime_seq;
+CREATE FUNCTION public.prm_runtime_writer() RETURNS void
+LANGUAGE sql SECURITY DEFINER VOLATILE SET search_path = pg_catalog AS $$
+  UPDATE public.prm_runtime_legacy SET value = 'synthetic written' WHERE id = 1;
+$$;
+REVOKE ALL ON TABLE public.prm_runtime_legacy, public.prm_runtime_view FROM PUBLIC, anon;
+REVOKE ALL ON SEQUENCE public.prm_runtime_seq FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.prm_runtime_writer() FROM PUBLIC, anon;
+-- Deliberately broad legacy authenticated grants; no prm_pat grants.
+GRANT SELECT, INSERT, UPDATE ON public.prm_runtime_legacy, public.prm_runtime_view TO authenticated;
+GRANT USAGE, UPDATE ON SEQUENCE public.prm_runtime_seq TO authenticated;
+GRANT EXECUTE ON FUNCTION public.prm_runtime_writer() TO authenticated;
+-- Fictional custom-role SQL fixture NOT Auth create/login proof.
+INSERT INTO auth.users(id, email, role) VALUES
+ ('77777777-7777-4777-8777-777777777777', 'sql-fixture@prm.invalid', 'prm_pat');
+INSERT INTO prm.trusted_identities(user_id, capability) VALUES
+ ('77777777-7777-4777-8777-777777777777', 'pat');
+INSERT INTO prm.sales(user_id, first_name, last_name, email, disabled) VALUES
+ ('77777777-7777-4777-8777-777777777777', 'SQL', 'Fixture', 'sql-fixture@prm.invalid', false);
+-- Legacy baseline excludes mutable PRM data and role membership.
+CREATE TABLE prm_ci_proof.runtime_before AS
+SELECT jsonb_build_object(
+ 'legacy', prm_ci_proof.capture(),
+ 'relations', (SELECT jsonb_agg(jsonb_build_object(
+   'name', c.relname, 'kind', c.relkind, 'acl', c.relacl::text,
+   'columns', (SELECT jsonb_agg(jsonb_build_array(a.attname, a.atttypid,
+     a.atttypmod, a.attnotnull, a.attacl::text,
+     pg_get_expr(d.adbin, d.adrelid)) ORDER BY a.attnum)
+     FROM pg_attribute a LEFT JOIN pg_attrdef d
+       ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
+   'constraints', (SELECT jsonb_agg(pg_get_constraintdef(k.oid) ORDER BY k.conname)
+     FROM pg_constraint k WHERE k.conrelid = c.oid)) ORDER BY c.relname)
+   FROM pg_class c WHERE c.oid IN ('public.prm_runtime_legacy'::regclass,
+     'public.prm_runtime_view'::regclass, 'public.prm_runtime_seq'::regclass)),
+ 'view', pg_get_viewdef('public.prm_runtime_view'::regclass),
+ 'data', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.prm_runtime_legacy t),
+ 'sequence_definition', (SELECT to_jsonb(s) FROM pg_sequence s
+   WHERE seqrelid = 'public.prm_runtime_seq'::regclass),
+ 'sequence_value', (SELECT to_jsonb(s) FROM public.prm_runtime_seq s),
+ 'writer', pg_get_functiondef('public.prm_runtime_writer()'::regprocedure),
+ 'writer_acl', (SELECT proacl::text FROM pg_proc
+   WHERE oid = 'public.prm_runtime_writer()'::regprocedure),
+ 'role_config', (SELECT jsonb_agg(jsonb_build_array(rolname, rolconfig) ORDER BY rolname)
+   FROM pg_roles WHERE rolname <> 'prm_pat'),
+ 'database_settings', (SELECT jsonb_agg(to_jsonb(s) ORDER BY setdatabase, setrole)
+   FROM pg_db_role_setting s),
+ 'auth_triggers', (SELECT jsonb_agg(pg_get_triggerdef(t.oid) ORDER BY t.tgrelid, t.tgname)
+   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'auth' AND NOT t.tgisinternal)
+) AS snapshot;
+REVOKE ALL ON prm_ci_proof.runtime_before FROM PUBLIC, anon, authenticated, service_role, prm_pat;
+COMMIT;
