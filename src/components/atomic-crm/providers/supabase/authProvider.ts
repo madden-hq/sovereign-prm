@@ -98,6 +98,10 @@ export const getAuthProvider = (): AuthProvider => {
   const baseAuthProvider = getBaseAuthProvider();
   return {
     ...baseAuthProvider,
+    // PRM authorizes through canAccess/current_capability. The inherited
+    // optional permissions query has no permission reader and resets during
+    // anonymous logout, repeatedly remounting the redirect before login settles.
+    getPermissions: undefined,
     login: async (params) => {
       await baseAuthProvider.login(params);
       try {
