@@ -666,10 +666,7 @@
           "update": "owner_only"
         }
       ],
-      "constraints": [
-        "name unique",
-        "PRIMARY KEY (id)"
-      ],
+      "constraints": ["name unique", "PRIMARY KEY (id)"],
       "delete": "denied"
     },
     "tasks": {
@@ -1648,15 +1645,8 @@
     "sales.avatar",
     "sales.secondary_emails"
   ],
-  "omitted_upstream_tables": [
-    "favicons_excluded_domains",
-    "user_invitations"
-  ],
-  "views": [
-    "contacts_summary",
-    "companies_summary",
-    "activity_log"
-  ],
+  "omitted_upstream_tables": ["favicons_excluded_domains", "user_invitations"],
+  "views": ["contacts_summary", "companies_summary", "activity_log"],
   "rpc_contracts": {
     "global_search": "security invoker; explicit table whitelist; trust helper; bounded results; prm-only; no arbitrary SQL",
     "search_deal_categories": "security invoker; prm.deals only; bounded; trusted Pat/Engine read",
