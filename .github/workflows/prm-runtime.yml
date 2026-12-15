@@ -1,0 +1,140 @@
+name: PRM frozen-default Auth feasibility
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  auth-feasibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/stage-prm-ci.mjs
+      - name: Start isolated CI fixture
+        shell: bash
+        run: |
+          umask 077
+          if ! npx supabase start --workdir .supabase-prm-tests >"$RUNNER_TEMP/prm-start.log" 2>&1; then
+            echo 'startup failed'
+            exit 1
+          fi
+      - name: Freeze database and activate isolated role
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER DATABASE postgres SET default_transaction_read_only=on;
+          SQL
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ WRITE;
+          SET LOCAL statement_timeout='10s';
+          \ir supabase/prm-activation/01-role.sql
+          COMMIT;
+          SQL
+          echo 'PASS frozen-default role activation'
+      - name: Restart hosted CI Auth and await readiness
+        shell: bash
+        run: |
+          mapfile -t containers < <(docker ps --filter name=supabase_auth_ --format '{{.ID}}')
+          if [[ "${#containers[@]}" -ne 1 ]]; then
+            echo 'Auth container count failed'
+            exit 1
+          fi
+          docker restart "${containers[0]}" >/dev/null 2>&1
+          if ! timeout 30s bash -c 'until curl --fail --silent --max-time 1 http://127.0.0.1:54341/auth/v1/health >/dev/null 2>&1; do sleep 1; done'; then
+            echo 'Auth readiness failed'
+            exit 1
+          fi
+          echo 'PASS restarted Auth readiness'
+      - name: Exercise Auth with frozen database default
+        shell: bash
+        run: |
+          umask 077
+          npx supabase status --workdir .supabase-prm-tests -o json >"$RUNNER_TEMP/prm-status.json" 2>"$RUNNER_TEMP/prm-status.log"
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { randomBytes } from 'node:crypto';
+          const base = 'http://127.0.0.1:54341';
+          let stage = 'status';
+          let status = 0;
+          let code = 'none';
+          try {
+            const fixture = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/prm-status.json`, 'utf8'));
+            const key = fixture.SERVICE_ROLE_KEY;
+            if (typeof key !== 'string' || !key) throw new Error();
+            const password = randomBytes(32).toString('base64url');
+            const email = 'fictional-pat@prm.invalid';
+            async function request(name, path, body) {
+              stage = name;
+              status = 0;
+              code = 'none';
+              const response = await fetch(`${base}${path}`, {
+                method: 'POST',
+                headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+                signal: AbortSignal.timeout(10000),
+              });
+              status = response.status;
+              const result = await response.json();
+              if (typeof result.code === 'string' && /^[a-z_]{1,64}$/.test(result.code)) code = result.code;
+              if (!response.ok) throw new Error();
+              return result;
+            }
+            function assertRole(result) {
+              const jwt = JSON.parse(Buffer.from(result.access_token.split('.')[1], 'base64url').toString('utf8'));
+              if (result.user?.role !== 'prm_pat' || jwt.role !== 'prm_pat') throw new Error();
+            }
+            const user = await request('admin create', '/auth/v1/admin/users', {
+              email, password, email_confirm: true, role: 'prm_pat',
+            });
+            if (user.role !== 'prm_pat') throw new Error();
+            console.log('PASS admin create');
+            const login = await request('password login', '/auth/v1/token?grant_type=password', { email, password });
+            assertRole(login);
+            console.log('PASS password login user and JWT role');
+            if (typeof login.refresh_token !== 'string' || !login.refresh_token) throw new Error();
+            const refresh = await request('refresh', '/auth/v1/token?grant_type=refresh_token', { refresh_token: login.refresh_token });
+            assertRole(refresh);
+            console.log('PASS refresh user and JWT role');
+          } catch {
+            console.error(`FAIL stage=${stage} HTTP=${status} code=${code}`);
+            process.exitCode = 1;
+          }
+          JS
+      - name: Verify frozen catalog and existing Auth role settings
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_catalog.pg_db_role_setting s
+              JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase
+              WHERE d.datname = 'postgres' AND s.setrole = 0
+                AND 'default_transaction_read_only=on' = ANY(s.setconfig)
+            ) THEN
+              RAISE EXCEPTION 'Frozen database default missing';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'supabase_auth_admin')
+              OR EXISTS (
+                SELECT 1 FROM pg_catalog.pg_roles r, unnest(r.rolconfig) setting
+                WHERE r.rolname = 'supabase_auth_admin'
+                  AND setting LIKE 'default_transaction_read_only=%'
+              ) THEN
+              RAISE EXCEPTION 'Existing Auth role readonly setting check failed';
+            END IF;
+          END;
+          $verify$;
+          SQL
+          echo 'PASS frozen catalog and existing Auth role settings'
+      - name: Stop isolated CI fixture
+        if: ${{ always() }}
+        run: npx supabase stop --workdir .supabase-prm-tests --no-backup >/dev/null 2>&1
