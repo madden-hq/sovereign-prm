@@ -57,7 +57,7 @@ SELECT jsonb_build_object(
  'data', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.prm_runtime_legacy t),
  'sequence_definition', (SELECT to_jsonb(s) FROM pg_sequence s
    WHERE seqrelid = 'public.prm_runtime_seq'::regclass),
- 'sequence_value', (SELECT to_jsonb(s) FROM public.prm_runtime_seq s),
+ 'sequence_value', (SELECT jsonb_build_object('last_value', s.last_value, 'is_called', s.is_called) FROM public.prm_runtime_seq s),
  'writer', pg_get_functiondef('public.prm_runtime_writer()'::regprocedure),
  'writer_acl', (SELECT proacl::text FROM pg_proc
    WHERE oid = 'public.prm_runtime_writer()'::regprocedure),
