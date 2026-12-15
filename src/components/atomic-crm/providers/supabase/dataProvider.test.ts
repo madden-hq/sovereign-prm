@@ -31,6 +31,55 @@ vi.hoisted(() => {
 });
 
 describe("globalSearch", () => {
+  beforeEach(() => {
+    rpc.mockReset();
+  });
+
+  it("keeps an older contact when newer matching notes fill the RPC limit", async () => {
+    const rows = [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        resource: "contact_notes",
+        record_id: i + 1,
+        title: "Zebulon note",
+      })),
+      { resource: "contacts", record_id: 1, title: "Zebulon Durand" },
+    ];
+    rpc.mockImplementation(async (_name, args) => ({
+      data: rows
+        .filter((row) => args.resources.includes(row.resource))
+        .slice(0, args.max_results),
+      error: null,
+      status: 200,
+    }));
+    const results = await getDataProvider().globalSearch(
+      "zebulon",
+      ["contacts", "contact_notes", "contacts"],
+      10,
+    );
+    expect(results.filter((row) => row.resource === "contacts")).toHaveLength(
+      1,
+    );
+    expect(
+      results.filter((row) => row.resource === "contact_notes"),
+    ).toHaveLength(10);
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("bounds every resource request even when the caller asks for more", async () => {
+    rpc.mockResolvedValue({ data: [], error: null, status: 200 });
+    await getDataProvider().globalSearch(
+      "zebulon",
+      ["contacts", "contact_notes"],
+      500,
+    );
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(
+      rpc.mock.calls.every(
+        ([, args]) => args.max_results === 50 && args.resources.length === 1,
+      ),
+    ).toBe(true);
+  });
+
   it("rejects with the HTTP status so an expired session logs out", async () => {
     rpc.mockResolvedValue({
       data: null,

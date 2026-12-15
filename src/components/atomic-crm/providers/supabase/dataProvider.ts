@@ -220,16 +220,36 @@ const getDataProviderWithCustomMethods = () => {
       resources: readonly SearchResourceName[],
       maxResults: number,
     ): Promise<SearchResult[]> {
-      const { data, error, status } = await getSupabaseClient().rpc(
-        "global_search",
-        { query, resources, max_results: maxResults },
+      // The RPC caps the complete response, while the UI budgets each group.
+      // Query each distinct allowed resource so notes cannot starve contacts.
+      const allowed: SearchResourceName[] = [
+        "contacts",
+        "companies",
+        "deals",
+        "tasks",
+        "contact_notes",
+        "deal_notes",
+      ];
+      const limit = Math.max(
+        1,
+        Math.min(Number.isFinite(maxResults) ? Math.trunc(maxResults) : 10, 50),
       );
-      if (error) {
-        console.error("global_search.error", error);
-        // the status lets authProvider.checkError log out an expired session
-        throw new HttpError("Failed to search", status, error);
-      }
-      return data ?? [];
+      const groups = await Promise.all(
+        allowed
+          .filter((resource) => resources.includes(resource))
+          .map(async (resource) => {
+            const { data, error, status } = await getSupabaseClient().rpc(
+              "global_search",
+              { query, resources: [resource], max_results: limit },
+            );
+            if (error) {
+              // Reject the whole search so expired sessions still log out.
+              throw new HttpError("Failed to search", status, error);
+            }
+            return (data ?? []) as SearchResult[];
+          }),
+      );
+      return groups.flat();
     },
     async mergeContacts(
       _sourceId: Identifier,
