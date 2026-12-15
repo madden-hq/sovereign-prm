@@ -55,7 +55,11 @@ describe("PRM production route boundary", () => {
       (node) => node.tagName.getText(ast) === "Route",
     );
     expect(routes.map((node) => node.getText(ast))).toEqual([
+      '<Route path="/intelligence" element={<PrmWorkspace />} />',
+      '<Route path="/dedupe-review" element={<PrmWorkspace />} />',
       "<Route path={ChangelogPage.path} element={<ChangelogPage />} />",
+      '<Route path="/intelligence" element={<PrmWorkspace />} />',
+      '<Route path="/dedupe-review" element={<PrmWorkspace />} />',
       "<Route path={ChangelogPage.path} element={<ChangelogPage />} />",
       '<Route path=":id/notes/:noteId" element={<NoteShowPage />} />',
     ]);

@@ -72,35 +72,27 @@ describe("contact avatar", () => {
     rawFile: new File(["picture"], "ada.png", { type: "image/png" }),
   });
 
-  it("stores a picture picked on creation and saves its public URL", async () => {
+  it("omits upload fields on creation without touching storage", async () => {
     await getDataProvider().create("contacts", {
       data: { first_name: "Ada", avatar: pickedPicture() },
     });
 
-    expect(upload).toHaveBeenCalledTimes(1);
-    const [path] = upload.mock.calls[0];
-    expect(savedContact().avatar).toMatchObject({
-      src: `http://localhost:54321/storage/${path}`,
-      path,
-      title: "ada.png",
-    });
+    expect(upload).not.toHaveBeenCalled();
+    expect(savedContact()).toEqual({ first_name: "Ada" });
   });
 
-  it("stores a picture picked on update and saves its public URL", async () => {
+  it("omits upload fields on updates without touching storage", async () => {
     await getDataProvider().update("contacts", {
       id: 1,
-      data: { id: 1, avatar: pickedPicture() },
+      data: { id: 1, first_name: "Updated", avatar: pickedPicture() },
       previousData: { id: 1 },
     });
 
-    expect(upload).toHaveBeenCalledTimes(1);
-    const [path] = upload.mock.calls[0];
-    expect(savedContact().avatar.src).toBe(
-      `http://localhost:54321/storage/${path}`,
-    );
+    expect(upload).not.toHaveBeenCalled();
+    expect(savedContact()).toEqual({ first_name: "Updated" });
   });
 
-  it("keeps an automatically found avatar URL as is", async () => {
+  it("omits a remote avatar field without a data mutation", async () => {
     const avatar = { src: "https://www.gravatar.com/avatar/abc?d=404" };
 
     await getDataProvider().update("contacts", {
@@ -110,6 +102,10 @@ describe("contact avatar", () => {
     });
 
     expect(upload).not.toHaveBeenCalled();
-    expect(savedContact().avatar).toEqual(avatar);
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes("/rest/v1/contacts"),
+      ),
+    ).toBe(false);
   });
 });
