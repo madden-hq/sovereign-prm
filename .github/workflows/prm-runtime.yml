@@ -78,6 +78,7 @@ jobs:
           fi
           echo 'PASS restarted Auth readiness'
       - name: Exercise Auth with frozen database default
+        id: auth
         shell: bash
         run: |
           umask 077
@@ -180,16 +181,31 @@ jobs:
           SQL
           echo 'PASS frozen catalog and scoped Auth exception'
       - name: Hosted SQL fixture and write proof (SQL only)
+        id: sqlwrite
         if: ${{ always() && steps.role.outcome == 'success' }}
         shell: bash
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-fixture.psql
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-write-proof.psql
+      # The current reserved-role privilege failure remains real; never switch to superuser to manufacture green.
+      - name: Focused JWT API proof before retention
+        id: api_before
+        if: ${{ always() && steps.auth.outcome == 'success' && steps.sqlwrite.outcome == 'success' }}
+        shell: bash
+        run: |
+          psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+          node scripts/prove-prm-runtime-api.mjs before
       - name: Hosted SQL retained-data proof (SQL only)
+        id: retention
         if: ${{ always() && steps.role.outcome == 'success' }}
         shell: bash
         run: |
           psql -X 'postgresql://postgres:postgres@127.0.0.1:54342/postgres' -v ON_ERROR_STOP=1 -f supabase/prm-activation/runtime-retention-proof.psql
+      - name: Focused JWT API proof after retention
+        if: ${{ always() && steps.api_before.outcome == 'success' && steps.retention.outcome == 'success' }}
+        shell: bash
+        run: |
+          node scripts/prove-prm-runtime-api.mjs after
       - name: Safe Auth read-only diagnostics
         if: ${{ always() }}
         shell: bash
