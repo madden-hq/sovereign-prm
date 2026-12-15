@@ -14,8 +14,30 @@ WITH definitions AS (
  FROM pg_catalog.pg_namespace n WHERE n.nspname='auth'
  UNION ALL
  SELECT 'relation',c.relname,c.oid,
- jsonb_build_array(c.relname,c.relkind,c.relowner,c.relacl,c.relrowsecurity,c.relforcerowsecurity)
+ jsonb_build_array(c.relname,c.relkind,c.relowner,c.relacl,c.relrowsecurity,c.relforcerowsecurity,c.reloptions,c.relpersistence,c.relreplident,c.reltablespace,c.relam,c.relispartition,pg_catalog.pg_get_expr(c.relpartbound,c.oid))
  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='auth'
+ UNION ALL
+ SELECT 'view',c.relname,c.oid,jsonb_build_array(c.relname,pg_catalog.pg_get_viewdef(c.oid))
+ FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname='auth' AND c.relkind IN ('v','m')
+ UNION ALL
+ SELECT 'rule',c.relname || '.' || r.rulename,r.oid,
+ jsonb_build_array(c.relname,r.rulename,pg_catalog.pg_get_ruledef(r.oid),r.ev_enabled)
+ FROM pg_catalog.pg_rewrite r JOIN pg_catalog.pg_class c ON c.oid=r.ev_class
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='auth'
+ UNION ALL
+ SELECT 'type',t.typname,t.oid,
+ jsonb_build_array(t.typname,t.typtype,t.typowner,t.typacl,t.typbasetype,t.typtypmod,t.typnotnull,t.typdefault,t.typcollation)
+ FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='auth'
+ UNION ALL
+ SELECT 'enum',t.typname || '.' || e.enumlabel,e.oid,
+ jsonb_build_array(t.typname,e.enumlabel,e.enumsortorder)
+ FROM pg_catalog.pg_enum e JOIN pg_catalog.pg_type t ON t.oid=e.enumtypid
+ JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='auth'
+ UNION ALL
+ SELECT 'default_acl',d.defaclrole::text || '.' || d.defaclnamespace::text || '.' || d.defaclobjtype::text,d.oid,to_jsonb(d)
+ FROM pg_catalog.pg_default_acl d LEFT JOIN pg_catalog.pg_namespace n ON n.oid=d.defaclnamespace
+ WHERE n.nspname='auth' OR d.defaclnamespace=0
  UNION ALL
  SELECT 'column',c.relname || '.' || a.attname,a.attnum::oid,
  jsonb_build_array(c.relname,a.attname,a.atttypid,a.atttypmod,a.attnotnull,a.attidentity,a.attgenerated,a.attacl,pg_catalog.pg_get_expr(d.adbin,d.adrelid))
@@ -50,6 +72,8 @@ WITH definitions AS (
 )
 SELECT jsonb_build_object(
  'roles',(SELECT md5(COALESCE(jsonb_agg(to_jsonb(r) ORDER BY rolname)::text,'[]')) FROM pg_catalog.pg_roles r WHERE rolname <> 'prm_pat'),
+ 'memberships',(SELECT md5(COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.roleid,m.member,m.grantor)::text,'[]')) FROM pg_catalog.pg_auth_members m WHERE NOT (m.roleid=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='prm_pat') AND m.member=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='authenticator'))),
+ 'runtimeMembership',(SELECT CASE WHEN count(*)=0 THEN 'closed' WHEN count(*)=1 AND bool_and(NOT m.admin_option AND NOT m.inherit_option AND m.set_option) THEN 'active' ELSE 'invalid' END FROM pg_catalog.pg_auth_members m WHERE m.roleid=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='prm_pat') AND m.member=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname='authenticator')),
  'definitions',(SELECT md5(COALESCE(jsonb_agg(value ORDER BY kind,name,id)::text,'[]')) FROM definitions),
  'users',(SELECT COALESCE(jsonb_object_agg(u.id::text,md5(to_jsonb(u)::text)),'{}'::jsonb) FROM auth.users u),
  'identities',(SELECT COALESCE(jsonb_object_agg(i.id::text,jsonb_build_object('userId',i.user_id,'hash',md5(to_jsonb(i)::text))),'{}'::jsonb) FROM auth.identities i)
@@ -65,7 +89,23 @@ function requireProof(condition) {
   if (!condition) throw new Error("parity");
 }
 function validate(state) {
-  requireProof(keys(state, ["roles", "definitions", "users", "identities"]));
+  requireProof(
+    keys(state, [
+      "roles",
+      "memberships",
+      "runtimeMembership",
+      "definitions",
+      "users",
+      "identities",
+    ]),
+  );
+  requireProof(
+    typeof state.memberships === "string" && digest.test(state.memberships),
+  );
+  requireProof(
+    typeof state.runtimeMembership === "string" &&
+      ["active", "closed"].includes(state.runtimeMembership),
+  );
   requireProof(typeof state.roles === "string" && digest.test(state.roles));
   requireProof(
     typeof state.definitions === "string" && digest.test(state.definitions),
@@ -135,6 +175,10 @@ try {
     ),
   );
   validate(current);
+  requireProof(
+    current.runtimeMembership ===
+      (stage === "after-close" ? "closed" : "active"),
+  );
   if (stage === "before") {
     requireProof(
       Object.hasOwn(current.users, "77777777-7777-4777-8777-777777777777"),
@@ -146,11 +190,13 @@ try {
   } else {
     const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
     validate(baseline);
+    requireProof(baseline.runtimeMembership === "active");
     requireProof(
       Object.hasOwn(baseline.users, "77777777-7777-4777-8777-777777777777"),
     );
     requireProof(
       current.roles === baseline.roles &&
+        current.memberships === baseline.memberships &&
         current.definitions === baseline.definitions,
     );
     const allowed = new Set();
