@@ -1,5 +1,9 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  type SupabaseClient,
+  type User,
+} from "@supabase/supabase-js";
 import { execFileSync } from "node:child_process";
 
 // This module is exclusively for the hosted CI synthetic Supabase stack.
@@ -26,6 +30,7 @@ const syntheticURL = "postgres://postgres:postgres@127.0.0.1:54342/postgres";
 const adminSupabase = createClient(endpoint, process.env.SERVICE_ROLE_KEY!, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
+const syntheticUsers = new Map<string, { password: string; user: User }>();
 let patClient: SupabaseClient | undefined;
 let patProvisioned = false;
 
@@ -97,6 +102,12 @@ async function createUser({
   email: string;
   password: string;
 }) {
+  const cached = syntheticUsers.get(email);
+  if (cached) {
+    if (cached.password !== password)
+      throw new Error("Synthetic fixture password mismatch");
+    return cached.user;
+  }
   const declaredUserId = crypto.randomUUID();
   const { data, error } = await adminSupabase.auth.admin.createUser({
     id: declaredUserId,
@@ -108,6 +119,7 @@ async function createUser({
   if (!data.user || data.user.id !== declaredUserId) {
     throw new Error("Synthetic user creation returned an unexpected identity");
   }
+  syntheticUsers.set(email, { password, user: data.user });
   return data.user;
 }
 
