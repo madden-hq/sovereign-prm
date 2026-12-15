@@ -4,6 +4,7 @@ import {
   writeFileSync,
   readFileSync,
   existsSync,
+  symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -80,17 +81,59 @@ verify_jwt = false
   writeFileSync(join(root, "supabase", "seed.sql"), "-- MUST NOT COPY");
   return root;
 };
-const run = (root: string, hosted: boolean) =>
-  spawnSync(process.execPath, [join(root, "scripts", "stage-prm-ci.mjs")], {
-    cwd: root,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      CI: hosted ? "true" : "false",
-      GITHUB_ACTIONS: hosted ? "true" : "false",
+const run = (root: string, hosted: boolean, args: string[] = []) =>
+  spawnSync(
+    process.execPath,
+    [join(root, "scripts", "stage-prm-ci.mjs"), ...args],
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CI: hosted ? "true" : "false",
+        GITHUB_ACTIONS: hosted ? "true" : "false",
+      },
     },
-  });
+  );
 describe("isolated PRM CI staging", () => {
+  it.each([".supabase-prm-tests", ".supabase-e2e"])(
+    "stages explicit target %s and refuses reuse",
+    (name) => {
+      const root = fixture();
+      writeFileSync(join(root, "supabase", "signing_keys.json"), '{"keys":[]}');
+      expect(run(root, true, [`--target=${name}`]).status).toBe(0);
+      const target = join(root, name, "supabase");
+      expect(existsSync(join(target, "migrations", "001_prm.sql"))).toBe(true);
+      expect(existsSync(join(target, "signing_keys.json"))).toBe(
+        name === ".supabase-e2e",
+      );
+      expect(
+        readFileSync(join(target, "config.toml"), "utf8").includes(
+          'signing_keys_path = "./signing_keys.json"',
+        ),
+      ).toBe(name === ".supabase-e2e");
+      expect(run(root, true, [`--target=${name}`]).status).not.toBe(0);
+    },
+  );
+  it.each(["../escape", ".supabase-e2e/../escape", "/tmp/escape", "other", ""])(
+    "denies arbitrary target %s",
+    (name) => {
+      const root = fixture();
+      expect(run(root, true, [`--target=${name}`]).status).not.toBe(0);
+      expect(existsSync(join(root, ".supabase-e2e"))).toBe(false);
+      expect(existsSync(join(root, ".supabase-prm-tests"))).toBe(false);
+      expect(existsSync(join(root, "escape"))).toBe(false);
+    },
+  );
+  it.each([".supabase-prm-tests", ".supabase-e2e"])(
+    "refuses a symlink target %s",
+    (name) => {
+      const root = fixture();
+      symlinkSync(join(root, "supabase"), join(root, name));
+      expect(run(root, true, [`--target=${name}`]).status).not.toBe(0);
+      expect(existsSync(join(root, "supabase", "supabase"))).toBe(false);
+    },
+  );
   it("refuses outside hosted CI before creating anything", () => {
     const root = fixture();
     expect(run(root, false).status).not.toBe(0);

@@ -24,7 +24,6 @@ jobs:
         name: 🔬 ESLint
         runs-on: ubuntu-latest
         timeout-minutes: 10
-        if: ${{ !github.event.pull_request.draft || github.event_name == 'push' }}
         steps:
             - name: 📥 Checkout repo
               uses: actions/checkout@v7
@@ -51,7 +50,6 @@ jobs:
         name: 🏷️ Typecheck
         timeout-minutes: 10
         runs-on: ubuntu-latest
-        if: ${{ !github.event.pull_request.draft || github.event_name == 'push' }}
         steps:
             - name: 📥 Checkout repo
               uses: actions/checkout@v7
@@ -72,7 +70,6 @@ jobs:
         name: 🔎 Test
         runs-on: ubuntu-latest
         timeout-minutes: 10
-        if: ${{ !github.event.pull_request.draft || github.event_name == 'push' }}
         steps:
             - name: 📥 Checkout repo
               uses: actions/checkout@v7
@@ -125,7 +122,6 @@ jobs:
         name: 🔨 Build
         timeout-minutes: 10
         runs-on: ubuntu-latest
-        if: ${{ !github.event.pull_request.draft || github.event_name == 'push' }}
         steps:
             - name: 📥 Checkout repo
               uses: actions/checkout@v7
