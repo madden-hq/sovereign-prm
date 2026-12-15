@@ -15,7 +15,24 @@ BEGIN READ WRITE;
 SET LOCAL statement_timeout = '8s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '15s';
-CREATE SCHEMA telemetry;
+-- The guarded stage baseline creates telemetry before API startup validates schemas.
+-- This runtime fixture owns the table, policy, and fingerprint below.
+DO $$
+DECLARE
+  telemetry_oid oid;
+  telemetry_owner name;
+BEGIN
+  SELECT n.oid, pg_catalog.pg_get_userbyid(n.nspowner)
+    INTO telemetry_oid, telemetry_owner
+    FROM pg_catalog.pg_namespace n WHERE n.nspname = 'telemetry';
+  IF telemetry_oid IS NULL OR telemetry_owner IS DISTINCT FROM current_user THEN
+    RAISE EXCEPTION 'telemetry must exist and be owned by current_user';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE relnamespace = telemetry_oid) THEN
+    RAISE EXCEPTION 'telemetry must have no relations before runtime fixture creation';
+  END IF;
+END;
+$$;
 CREATE TABLE telemetry.prm_runtime_legacy (id bigint PRIMARY KEY, value text);
 INSERT INTO telemetry.prm_runtime_legacy VALUES (1, 'synthetic telemetry');
 REVOKE ALL ON SCHEMA telemetry FROM PUBLIC, anon, prm_pat;
