@@ -15,6 +15,16 @@ BEGIN READ WRITE;
 SET LOCAL statement_timeout = '8s';
 SET LOCAL lock_timeout = '2s';
 SET LOCAL idle_in_transaction_session_timeout = '15s';
+CREATE SCHEMA telemetry;
+CREATE TABLE telemetry.prm_runtime_legacy (id bigint PRIMARY KEY, value text);
+INSERT INTO telemetry.prm_runtime_legacy VALUES (1, 'synthetic telemetry');
+REVOKE ALL ON SCHEMA telemetry FROM PUBLIC, anon, prm_pat;
+REVOKE ALL ON TABLE telemetry.prm_runtime_legacy FROM PUBLIC, anon, prm_pat;
+GRANT USAGE ON SCHEMA telemetry TO authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLE telemetry.prm_runtime_legacy TO authenticated, service_role;
+ALTER TABLE telemetry.prm_runtime_legacy ENABLE ROW LEVEL SECURITY;
+CREATE POLICY allow_full_access ON telemetry.prm_runtime_legacy
+  FOR ALL TO authenticated, service_role USING (true) WITH CHECK (true);
 CREATE TABLE public.prm_runtime_legacy (id bigint PRIMARY KEY, value text);
 INSERT INTO public.prm_runtime_legacy VALUES (1, 'synthetic legacy');
 CREATE VIEW public.prm_runtime_view AS SELECT id, value FROM public.prm_runtime_legacy;
@@ -41,6 +51,44 @@ INSERT INTO prm.sales(user_id, first_name, last_name, email, disabled) VALUES
 CREATE TABLE prm_ci_proof.runtime_before AS
 SELECT jsonb_build_object(
  'legacy', prm_ci_proof.capture(),
+ 'telemetry', (SELECT jsonb_build_object(
+   'identity', n.nspname || '.' || c.relname,
+   'schema_acl', n.nspacl::text, 'schema_owner', n.nspowner,
+   'table_acl', c.relacl::text, 'table_owner', c.relowner,
+   'rls', c.relrowsecurity, 'force_rls', c.relforcerowsecurity,
+   'data', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id)
+     FROM telemetry.prm_runtime_legacy t),
+   'columns', (SELECT jsonb_agg(jsonb_build_array(a.attname, a.atttypid,
+     a.atttypmod, a.attnotnull, a.attacl::text,
+     pg_get_expr(d.adbin, d.adrelid)) ORDER BY a.attnum)
+     FROM pg_attribute a LEFT JOIN pg_attrdef d
+       ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+     WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
+   'constraints', (SELECT jsonb_agg(jsonb_build_array(k.conname,
+     pg_get_constraintdef(k.oid)) ORDER BY k.conname)
+     FROM pg_constraint k WHERE k.conrelid = c.oid),
+   'policies', (SELECT jsonb_agg(jsonb_build_object(
+     'name', p.polname, 'command', p.polcmd, 'permissive', p.polpermissive,
+     'roles', (SELECT jsonb_agg(r.role_oid ORDER BY r.role_oid)
+       FROM unnest(p.polroles) AS r(role_oid)),
+     'using', pg_get_expr(p.polqual, p.polrelid),
+     'check', pg_get_expr(p.polwithcheck, p.polrelid)) ORDER BY p.polname)
+     FROM pg_policy p WHERE p.polrelid = c.oid),
+   'indexes', (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid)
+     ORDER BY ic.relname) FROM pg_index i
+     JOIN pg_class ic ON ic.oid = i.indexrelid WHERE i.indrelid = c.oid),
+   'triggers', (SELECT jsonb_agg(jsonb_build_object(
+     'definition', pg_get_triggerdef(t.oid), 'enabled', t.tgenabled,
+     'comment', obj_description(t.oid, 'pg_trigger')) ORDER BY t.tgname)
+     FROM pg_trigger t WHERE t.tgrelid = c.oid
+       -- Only the exact owned freeze guard is normalized. A NULL function
+       -- lookup at baseline must retain every preexisting trigger.
+       AND NOT COALESCE(t.tgname = 'prm_legacy_freeze_guard'
+         AND t.tgfoid = to_regprocedure('prm.refuse_legacy_write()')
+         AND t.tgtype = 62 AND t.tgenabled = 'A' AND t.tgqual IS NULL
+         AND obj_description(t.oid, 'pg_trigger') = 'SYSA-680 legacy freeze v1', false)))
+   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.oid = 'telemetry.prm_runtime_legacy'::regclass),
  'relations', (SELECT jsonb_agg(jsonb_build_object(
    'name', c.relname, 'kind', c.relkind, 'acl', c.relacl::text,
    'columns', (SELECT jsonb_agg(jsonb_build_array(a.attname, a.atttypid,
