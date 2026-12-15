@@ -235,7 +235,20 @@ try {
   if (phase === "before") {
     stage = "seed-pat";
     sql(`BEGIN READ WRITE; SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s';
-INSERT INTO prm.trusted_identities(user_id, capability) VALUES ('${userId}', 'pat');
+-- Hand the sole fictional SQL Pat capability to the real Auth fixture.
+-- Fail closed unless the untouched expected predecessor is the only Pat.
+DO $handoff$
+DECLARE changed integer;
+BEGIN
+  IF (SELECT count(*) FROM prm.trusted_identities WHERE capability = 'pat') <> 1 THEN
+    RAISE EXCEPTION 'Expected sole SQL Pat fixture';
+  END IF;
+  UPDATE prm.trusted_identities SET user_id = '${userId}'
+  WHERE user_id = '77777777-7777-4777-8777-777777777777' AND capability = 'pat';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN RAISE EXCEPTION 'Expected exact SQL Pat handoff'; END IF;
+END;
+$handoff$;
 INSERT INTO prm.sales(user_id, first_name, last_name, email, disabled)
 VALUES ('${userId}', 'API', 'Fixture', 'api-fixture@prm.invalid', false); COMMIT;`);
     await request("contacts", "POST", [201], contacts);
@@ -291,7 +304,8 @@ AND bool_and(classification IN ('friend', 'professional'))
 AND bool_and(id IN ('${proof.ids[0]}', '${proof.ids[1]}')) FROM prm.contacts
 WHERE first_name = 'Fictional API' AND background = 'Fictional API persisted edit')
 AND EXISTS (SELECT 1 FROM prm.sales WHERE user_id = '${userId}' AND disabled IS TRUE)
-AND EXISTS (SELECT 1 FROM auth.users WHERE id = '${userId}'); COMMIT;`);
+AND EXISTS (SELECT 1 FROM auth.users WHERE id = '${userId}')
+AND EXISTS (SELECT 1 FROM prm.trusted_identities WHERE user_id = '${userId}' AND capability = 'pat'); COMMIT;`);
     if (result !== "t") throw new Error();
   }
   const savedProof = JSON.parse(readFileSync(proofPath, "utf8"));
