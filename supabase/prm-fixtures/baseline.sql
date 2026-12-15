@@ -1,5 +1,7 @@
 -- Synthetic CI preservation fixture only; never part of live prm migrations.
 CREATE SCHEMA prm_ci_proof;
+-- Synthetic CI startup namespace for the exposed profile; runtime fixture later creates policy/table; never a live operator.
+CREATE SCHEMA telemetry;
 CREATE TABLE public.prm_unrelated_sentinel (id integer PRIMARY KEY, value text NOT NULL);
 INSERT INTO public.prm_unrelated_sentinel VALUES (1, 'synthetic unrelated application');
 CREATE VIEW public.prm_unrelated_view WITH (security_invoker=true) AS SELECT * FROM public.prm_unrelated_sentinel;
