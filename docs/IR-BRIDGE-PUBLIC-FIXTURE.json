@@ -1,0 +1,10 @@
+{
+  "notice": "Public deterministic fixture, NEVER a production credential. key bytes are integers 0 through 31.",
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "timestamp": "1797292800",
+  "event_id": "00000000-0000-4000-8000-000000000001",
+  "key_id": "public-fixture",
+  "body_utf8": "{\"schema_version\":1,\"event_id\":\"00000000-0000-4000-8000-000000000001\",\"sequence\":\"1\",\"occurred_at\":\"2026-12-15T00:00:00.000Z\",\"payload\":{\"deal_id\":\"42\",\"investor_email\":\"investor@example.invalid\",\"entity_name\":\"Example Investment Entity\",\"stage\":\"Partner_Pitch_Data_Room\",\"committed_amount_usd\":null,\"instrument_type\":null}}",
+  "signing_input_utf8": "prm-ir-bridge-v1\nPOST\n/api/webhooks/crm-promotion\n1797292800\n00000000-0000-4000-8000-000000000001\npublic-fixture\n{\"schema_version\":1,\"event_id\":\"00000000-0000-4000-8000-000000000001\",\"sequence\":\"1\",\"occurred_at\":\"2026-12-15T00:00:00.000Z\",\"payload\":{\"deal_id\":\"42\",\"investor_email\":\"investor@example.invalid\",\"entity_name\":\"Example Investment Entity\",\"stage\":\"Partner_Pitch_Data_Room\",\"committed_amount_usd\":null,\"instrument_type\":null}}",
+  "signature": "sha256=4e956240f539a543bd8371ea1a7e4189a0710f58fc8f7df73bff8727b15dbbc3"
+}
