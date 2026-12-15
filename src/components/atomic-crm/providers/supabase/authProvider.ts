@@ -4,10 +4,13 @@ import { supabaseAuthProvider } from "ra-supabase-core";
 import { getSupabaseClient } from "./supabase";
 
 const accessDenied = () =>
-  Object.assign(new Error("Access denied. Sign in with the trusted PRM account."), {
-    status: 403,
-    redirectTo: "/login",
-  });
+  Object.assign(
+    new Error("Access denied. Sign in with the trusted PRM account."),
+    {
+      status: 403,
+      redirectTo: "/login",
+    },
+  );
 
 async function requirePat() {
   try {
@@ -23,7 +26,8 @@ async function requirePat() {
 const getIdentity = async () => {
   await requirePat();
   const client = getSupabaseClient();
-  const { data: dataSession, error: errorSession } = await client.auth.getSession();
+  const { data: dataSession, error: errorSession } =
+    await client.auth.getSession();
   const user = dataSession?.session?.user;
   if (errorSession || !user) {
     throw accessDenied();

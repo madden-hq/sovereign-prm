@@ -9,7 +9,9 @@ const { rpc, refresh, queries } = vi.hoisted(() => ({
   queries: vi.fn(),
 }));
 vi.mock("ra-core", () => ({
-  useGetList: (resource: string) => queries(resource),
+  useGetList: (resource: string, params: unknown, options: unknown) =>
+    queries(resource, params, options),
+  useDataProvider: () => ({ create: async () => ({ data: { id: 1 } }) }),
   useRefresh: () => refresh,
 }));
 vi.mock("../providers/supabase/supabase", () => ({
@@ -95,4 +97,52 @@ it("shows explicit empty states without live or demo fallback", async () => {
     .element(page.getByText("No duplicate candidates to review."))
     .toBeVisible();
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("keeps personal presence separate from Engine-derived queries", async () => {
+  queries.mockImplementation((resource: string) => ({
+    isPending: false,
+    error: null,
+    data:
+      resource === "contacts"
+        ? [
+            {
+              id: 7,
+              first_name: "Synthetic",
+              last_name: "Friend",
+              classification: "friend",
+              background: "Met at school",
+              cadence_days: 30,
+            },
+          ]
+        : [],
+  }));
+  await render(
+    <MemoryRouter>
+      <PrmWorkspace />
+    </MemoryRouter>,
+  );
+  await page
+    .getByRole("button", { name: "Personal Relationships", exact: true })
+    .click();
+  await expect
+    .element(
+      page.getByRole("heading", {
+        name: "Personal Relationships",
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText("Met at school")).toBeVisible();
+  for (const resource of [
+    "contacts_summary",
+    "computed_warm_paths_summary",
+    "computed_pitch_resonance",
+    "dedupe_candidates",
+  ]) {
+    const call = queries.mock.calls
+      .filter((args) => args[0] === resource)
+      .at(-1);
+    expect(call?.[2]).toMatchObject({ enabled: false });
+  }
 });
