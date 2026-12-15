@@ -1,3 +1,4 @@
+import { PrmWorkspace } from "../prm/PrmWorkspace";
 import type {
   CoreAdminProps,
   AuthProvider,
@@ -233,6 +234,8 @@ const DesktopAdmin = (
       {...props}
     >
       <CustomRoutes>
+        <Route path="/intelligence" element={<PrmWorkspace />} />
+        <Route path="/dedupe-review" element={<PrmWorkspace />} />
         <Route path={ChangelogPage.path} element={<ChangelogPage />} />
       </CustomRoutes>
       <Resource name="deals" {...deals} />
@@ -291,6 +294,8 @@ const MobileAdmin = (
         {...props}
       >
         <CustomRoutes>
+          <Route path="/intelligence" element={<PrmWorkspace />} />
+          <Route path="/dedupe-review" element={<PrmWorkspace />} />
           <Route path={ChangelogPage.path} element={<ChangelogPage />} />
         </CustomRoutes>
         <Resource
