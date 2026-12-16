@@ -81,6 +81,14 @@ async function main() {
         )
           throw new Error("Invalid contract identifier/type");
         const direct = ![
+          "computed_warm_paths",
+          "computed_pitch_resonance",
+          "snapshot_generations",
+          "snapshot_head",
+          "snapshot_targets",
+          "publication_authorizations",
+          "pitch_atom_approval_events",
+          "pitch_atom_requests",
           "dedupe_decisions",
           "dismissed_paths",
           "sales",

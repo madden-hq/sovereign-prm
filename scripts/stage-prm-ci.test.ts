@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdtempSync,
   mkdirSync,
@@ -165,5 +166,39 @@ describe("isolated PRM CI staging", () => {
     expect(config).toContain("schema_paths = []");
     expect(config).not.toContain("functions.unsafe");
     expect(run(root, true).status).not.toBe(0);
+  });
+});
+
+describe("Phase 3 canonical fixtures", () => {
+  it.each([
+    [
+      "atom",
+      "a3da0664bd72a850174399cc6b9b7c19225042b9dc52855c8eb4ca2b916ee332",
+    ],
+    [
+      "request",
+      "5ecdd171c6a4edc2bbb1b8e7b39604b6da14a65316a6ce57638325252ee5c776",
+    ],
+  ])("matches the database digest for %s", (name, expected) => {
+    const bytes = readFileSync(
+      resolve("supabase/prm-fixtures/phase3", name + ".jcs"),
+      "utf8",
+    );
+    const value = JSON.parse(bytes);
+    const canonical = JSON.stringify(value, (_, item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(
+            Object.keys(item)
+              .sort()
+              .map((key) => [key, item[key]]),
+          )
+        : item,
+    );
+    expect(canonical).toBe(bytes);
+    expect(createHash("sha256").update(canonical).digest("hex")).toBe(expected);
+    if (name === "request")
+      expect(value.manifest.targets[0].target_contact_id).toBe(
+        "9007199254740993",
+      );
   });
 });
