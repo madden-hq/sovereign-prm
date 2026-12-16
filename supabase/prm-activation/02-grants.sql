@@ -78,6 +78,14 @@ BEGIN
         END IF;
     END LOOP;
 
+    -- These two tables have no serial id. Keep the reviewed column list explicit.
+    GRANT SELECT ON prm.contact_source_keys, prm.contact_activity_metadata TO prm_pat;
+    GRANT INSERT (contact_key, contact_id, payload_sha256) ON prm.contact_source_keys TO prm_pat;
+    GRANT INSERT (contact_id, channel, observation_basis, first_seen_at, last_seen_at,
+                  cadence_days, event_count, source_at, payload_sha256),
+          UPDATE (first_seen_at, last_seen_at, cadence_days, event_count, source_at, payload_sha256)
+      ON prm.contact_activity_metadata TO prm_pat;
+
     FOR function_entry IN
         SELECT p.oid
         FROM pg_catalog.pg_proc AS p

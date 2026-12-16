@@ -1635,6 +1635,138 @@
         "same target/signature+same reason replay returns same dismissal; conflicting reason rejects"
       ],
       "delete": "denied"
+    },
+    "contact_source_keys": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "contact_key",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "payload_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        }
+      ],
+      "constraints": [
+        "PRIMARY KEY (contact_key)",
+        "immutable contact_id references contacts(id)",
+        "lowercase SHA-256"
+      ],
+      "delete": "denied"
+    },
+    "contact_activity_metadata": {
+      "writer": "pat",
+      "columns": [
+        {
+          "name": "contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "channel",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "observation_basis",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
+        },
+        {
+          "name": "first_seen_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "last_seen_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "cadence_days",
+          "sql_type": "integer",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "event_count",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "source_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        },
+        {
+          "name": "payload_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "owner_only"
+        }
+      ],
+      "constraints": [
+        "PRIMARY KEY (contact_id, channel, observation_basis)",
+        "professional contacts only",
+        "finite ordered timestamps and nondecreasing source_at",
+        "positive event count, cadence 1 to 3650 or null, no roster cadence",
+        "lowercase SHA-256"
+      ],
+      "delete": "denied"
     }
   },
   "omitted_upstream_fields": [

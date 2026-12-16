@@ -123,6 +123,18 @@ describe("contact avatar", () => {
     rawFile: new File(["picture"], "ada.png", { type: "image/png" }),
   });
 
+  it.each(["contact_source_keys", "contact_activity_metadata"])(
+    "keeps %s outside generic browser writes",
+    async (resource) => {
+      await expect(
+        Promise.resolve().then(() =>
+          getDataProvider().create(resource, { data: { contact_id: 1 } }),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("sends empty contact arrays compatible with the reviewed non-null contract", async () => {
     await getDataProvider().create("contacts", {
       data: cleanupContactForCreate({
