@@ -26,3 +26,8 @@ The only current backup path is `$HOME/.foundry-state/prm-backups/`.
 Backup activation, ingestion, algorithms, intelligence UI, live exposure, and daemons
 remain deferred. No live project action or SQL/application implementation is
 included in this increment.
+
+The proposed [Phase 3 successor contract](PRM-PHASE3-CONTRACT.md) specifies
+Wave 1 metadata/source-key policies, atomic snapshot generations, exact identities,
+Pitch Atom approval evidence and decision pull semantics (SYSA-758). It remains
+unimplemented and does not activate SQL, imports or publishing.
