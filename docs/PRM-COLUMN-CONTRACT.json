@@ -1,6 +1,6 @@
 {
-  "status": "DESIGN_CONTRACT_PENDING_REPOSITORY_REVIEW_NOT_IMPLEMENTED",
-  "authority": "SYSA-601; parent SYSA-561 Plan revision5",
+  "status": "OFFLINE_IMPLEMENTATION_PENDING_INDEPENDENT_REVIEW_AND_ACTIVATION",
+  "authority": "SYSA-601; parent SYSA-561 Plan revision5; Phase 3 SYSA-758 and SYSA-805",
   "namespace": "prm",
   "tables": {
     "companies": {
@@ -1133,77 +1133,86 @@
           "name": "target_contact_id",
           "sql_type": "bigint",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
+          "insert": "generated",
           "update": "immutable"
         },
         {
           "name": "path_rank",
           "sql_type": "smallint",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "ordered_contact_ids",
           "sql_type": "bigint[]",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "ordered_edge_types",
           "sql_type": "text[]",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "hop_count",
           "sql_type": "smallint",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "path_score",
           "sql_type": "numeric",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "primary_connector_id",
           "sql_type": "bigint",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "computed_at",
           "sql_type": "timestamp with time zone",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "generation_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
         }
       ],
       "constraints": [
-        "unique target_contact_id/path_rank; rank1..5; hops1..3; score0..1",
+        "Per generation and target. unique target_contact_id/path_rank; rank1..5; hops1..3; score0..1",
         "all contacts professional; no repeated contact IDs; cardinality(contact_ids)=hop_count+1; cardinality(edge_types)=hop_count",
         "target=last contact; connector=first hop; all FKs inside prm; arrays validated",
         "stable signature computed from ordered IDs and edge types; rank not identity",
@@ -1248,7 +1257,7 @@
           "writer": "engine",
           "default": null,
           "insert": "owner_only",
-          "update": "owner_only"
+          "update": "immutable"
         },
         {
           "name": "claim_summary",
@@ -1257,7 +1266,7 @@
           "writer": "engine",
           "default": null,
           "insert": "owner_only",
-          "update": "owner_only"
+          "update": "immutable"
         },
         {
           "name": "proof_points",
@@ -1266,22 +1275,40 @@
           "writer": "engine",
           "default": "'{}'::text[]",
           "insert": "owner_only",
-          "update": "owner_only"
+          "update": "immutable"
         },
         {
           "name": "computed_at",
           "sql_type": "timestamp with time zone",
           "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "source_deck_sha256",
+          "sql_type": "text",
+          "nullable": false,
           "writer": "engine",
           "default": null,
           "insert": "owner_only",
-          "update": "owner_only"
+          "update": "immutable"
+        },
+        {
+          "name": "content_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
         }
       ],
       "constraints": [
         "slug unique; no vectors/chunks/bodies",
         "category in Unit_Economics/Regulatory_Moat/Physical_AI_Tech/Commercial_Traction/Deal_Structure",
-        "claim_summary <=280; each proof point <=280; trusted approved-deck material only",
+        "Immutable draft, title up to 120 characters, claim and up to eight proofs each up to 280 characters. Publication requires current Pat approval of exact content and deck",
         "PRIMARY KEY (id)"
       ],
       "delete": "denied"
@@ -1302,95 +1329,122 @@
           "name": "target_contact_id",
           "sql_type": "bigint",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
+          "insert": "generated",
           "update": "immutable"
         },
         {
           "name": "pitch_atom_id",
           "sql_type": "uuid",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
+          "insert": "generated",
           "update": "immutable"
         },
         {
           "name": "resonance_rank",
           "sql_type": "smallint",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "category",
           "sql_type": "text",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "hybrid_rrf_score",
           "sql_type": "numeric",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "source_badge",
           "sql_type": "text",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "source_uri",
           "sql_type": "text",
           "nullable": true,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "public_excerpt",
           "sql_type": "text",
           "nullable": true,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "evidence_blob_id",
           "sql_type": "text",
           "nullable": true,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
         },
         {
           "name": "computed_at",
           "sql_type": "timestamp with time zone",
           "nullable": false,
-          "writer": "engine",
+          "writer": "system",
           "default": null,
-          "insert": "owner_only",
-          "update": "owner_only"
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "generation_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "content_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "approval_event_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
         }
       ],
       "constraints": [
-        "unique target/rank,target/category,target/atom; rank1..3; score0..1",
+        "Per generation and target. unique target/rank,target/category,target/atom; rank1..3; score0..1",
         "category matches referenced pitch_atom.category; professional target only",
         "excerpt <=280; excerpt requires public-source badge and https source_uri",
         "private evidence uses opaque evidence_blob_id and NO excerpt; no arbitrary free-form metadata",
@@ -1400,7 +1454,8 @@
         "private_pointer requires excerpt IS NULL and source_uri IS NULL and opaque evidence_blob_id",
         "public_source requires https source_uri and <=280 public_excerpt; approved_deck has no private pointer",
         "evidence_blob_id when present matches ^blob:[A-Za-z0-9_-]{1,128}$",
-        "pitch_atoms.category immutable; target/atom identity immutable"
+        "pitch_atoms.category immutable; target/atom identity immutable",
+        "Pinned current approval and matching content required for every badge. Public URI and excerpt require admitted digest"
       ],
       "delete": "denied"
     },
@@ -1555,6 +1610,15 @@
           "default": "now()",
           "insert": "generated",
           "update": "immutable"
+        },
+        {
+          "name": "survivor_contact_id",
+          "sql_type": "bigint",
+          "nullable": true,
+          "writer": "pat",
+          "default": null,
+          "insert": "owner_only",
+          "update": "immutable"
         }
       ],
       "constraints": [
@@ -1564,7 +1628,9 @@
         "PRIMARY KEY (id)",
         "FOREIGN KEY(candidate_id,candidate_version) REFERENCES prm.dedupe_candidates(id,candidate_version)",
         "new decision locks candidate/pair; checks latest version and one decision atomically; identical idempotency replay checked BEFORE stale-version rejection",
-        "replay equality includes candidate_id,candidate_version,decision,note with null-safe equality and authenticated actor; unique idempotency lock serializes same-key requests"
+        "replay equality includes candidate_id,candidate_version,decision,note with null-safe equality and authenticated actor; unique idempotency lock serializes same-key requests",
+        "New accept requires one exact survivor, bound in replay equality",
+        "v2 requires a pair member on accept, null on reject. Replay checks survivor. Legacy accepts retain null direction"
       ],
       "delete": "denied"
     },
@@ -1624,6 +1690,42 @@
           "default": "now()",
           "insert": "generated",
           "update": "immutable"
+        },
+        {
+          "name": "path_id",
+          "sql_type": "uuid",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "generation_id",
+          "sql_type": "uuid",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "ordered_contact_ids",
+          "sql_type": "bigint[]",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "ordered_edge_types",
+          "sql_type": "text[]",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
         }
       ],
       "constraints": [
@@ -1632,7 +1734,7 @@
         "PRIMARY KEY (id)",
         "target_contact_id REFERENCES prm.contacts(id)",
         "signature derived by server from authorized path_id: jsonb_build_array(ordered_contact_ids,ordered_edge_types)::text; never arbitrary caller signature",
-        "same target/signature+same reason replay returns same dismissal; conflicting reason rejects"
+        "Same actor, path, displayed generation and reason return original receipt even after retirement"
       ],
       "delete": "denied"
     },
@@ -1767,6 +1869,528 @@
         "lowercase SHA-256"
       ],
       "delete": "denied"
+    },
+    "pitch_atom_approval_events": {
+      "writer": "system",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "actor_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "clock_timestamp()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "atom_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "content_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "source_deck_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "action",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "idempotency_key",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "revision",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "delete": "denied"
+    },
+    "pitch_atom_requests": {
+      "writer": "system",
+      "columns": [
+        {
+          "name": "idempotency_key",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "event_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "delete": "denied"
+    },
+    "publication_authorizations": {
+      "writer": "system",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "installation",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": "generated always as identity",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "stream_key",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "actor_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "publisher_commit_sha",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "schema_commit_sha",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "identity_manifest_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "cohort_manifest_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "approval_manifest_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "review_receipt_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "evidence_permalink",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "ego_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "target_ids",
+          "sql_type": "bigint[]",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "member_ids",
+          "sql_type": "bigint[]",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "approval_ids",
+          "sql_type": "uuid[]",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "public_evidence_sha256",
+          "sql_type": "text[]",
+          "nullable": false,
+          "writer": "system",
+          "default": "'{}'::text[]",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "max_database_bytes",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "max_revision",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "delete": "denied"
+    },
+    "snapshot_generations": {
+      "writer": "system",
+      "columns": [
+        {
+          "name": "id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": "gen_random_uuid()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "stream_key",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "revision",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "expected_generation_id",
+          "sql_type": "uuid",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "idempotency_key",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "authorization_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "payload_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "publisher_commit_sha",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "schema_commit_sha",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "identity_manifest_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "cohort_manifest_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "approval_manifest_sha256",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "source_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "created_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": "clock_timestamp()",
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "actor_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "sealed_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "activated_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": true,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "delete": "denied"
+    },
+    "snapshot_head": {
+      "writer": "system",
+      "columns": [
+        {
+          "name": "stream_key",
+          "sql_type": "text",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "generation_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "revision",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "activated_at",
+          "sql_type": "timestamp with time zone",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "delete": "denied"
+    },
+    "snapshot_targets": {
+      "writer": "system",
+      "columns": [
+        {
+          "name": "generation_id",
+          "sql_type": "uuid",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "target_contact_id",
+          "sql_type": "bigint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "path_count",
+          "sql_type": "smallint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        },
+        {
+          "name": "resonance_count",
+          "sql_type": "smallint",
+          "nullable": false,
+          "writer": "system",
+          "default": null,
+          "insert": "generated",
+          "update": "immutable"
+        }
+      ],
+      "delete": "denied"
     }
   },
   "omitted_upstream_fields": [
@@ -1778,14 +2402,29 @@
     "sales.secondary_emails"
   ],
   "omitted_upstream_tables": ["favicons_excluded_domains", "user_invitations"],
-  "views": ["contacts_summary", "companies_summary", "activity_log"],
+  "views": [
+    "contacts_summary",
+    "companies_summary",
+    "activity_log",
+    "computed_warm_paths_summary",
+    "computed_pitch_resonance_summary",
+    "snapshot_input",
+    "approval_input",
+    "decision_input",
+    "dismissal_input"
+  ],
   "rpc_contracts": {
     "global_search": "security invoker; explicit table whitelist; trust helper; bounded results; prm-only; no arbitrary SQL",
     "search_deal_categories": "security invoker; prm.deals only; bounded; trusted Pat/Engine read",
-    "record_dedupe_decision": "(candidate_id uuid,candidate_version integer,decision text,note text,idempotency_key uuid) -> prm.dedupe_decisions; fixed-search-path narrowly authorized Pat definer; null-safe complete replay equality and serialization",
-    "dismiss_path": "(path_id uuid,reason text) -> prm.dismissed_paths; authorized Pat, server derives stable canonical signature from visible professional path, no caller-supplied signature",
+    "record_dedupe_decision": "Invoker for reject or exact legacy replay",
+    "dismiss_path": "Disabled. Requires displayed generation via v2",
     "current_capability": "narrow definer; auth.uid -> trusted_identities capability; no arbitrary inputs",
-    "current_sale_id": "narrow definer current Pat profile id; no arbitrary inputs"
+    "current_sale_id": "narrow definer current Pat profile id; no arbitrary inputs",
+    "replace_intelligence_snapshot_v1": "Engine invoker, complete paired publication after registered standing authorization",
+    "read_intelligence_snapshot_v1": "Stable invoker, single statement active read",
+    "record_pitch_atom_approval_v1": "Pat invoker for immutable content/deck approval or revocation",
+    "record_dedupe_decision_v2": "Pat invoker for directional decision and exact replay",
+    "dismiss_path_v2": "Pat invoker for active exact path or historical replay"
   },
   "global_invariants": [
     "all table DELETE denied to application identities",

@@ -4,7 +4,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = pg_catalog, extensions;
 SELECT no_plan();
 SELECT is(prm_ci_proof.capture(), (SELECT snapshot FROM prm_ci_proof.before_migration), 'unrelated public definitions/grants/data and Auth triggers preserved');
-SELECT is((SELECT count(*)::integer FROM pg_tables WHERE schemaname='prm'), 21, 'all 21 contract tables exist');
+SELECT is((SELECT count(*)::integer FROM pg_tables WHERE schemaname='prm'), 27, 'all 27 contract tables exist');
 SELECT ok(NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='prm' AND NOT(r.rolsuper OR r.rolbypassrls)), 'controlled BYPASSRLS migration owner');
 CREATE FUNCTION pg_temp.visible_rows(rel text) RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE n bigint;
@@ -19,6 +19,11 @@ CREATE FUNCTION pg_temp.affected(sql text) RETURNS bigint LANGUAGE plpgsql SECUR
 DECLARE n bigint;
 BEGIN EXECUTE sql; GET DIAGNOSTICS n=ROW_COUNT; RETURN n;
 END; $$;
+SET LOCAL request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*) FROM prm.contacts),0::bigint,'empty allowlist fails closed');
+SELECT ok(pg_temp.denied($q$INSERT INTO prm.configuration(id) VALUES (1)$q$),'empty allowlist denies writes');
+RESET ROLE;
 INSERT INTO auth.users(id,email) VALUES
  ('11111111-1111-4111-8111-111111111111','pat@prm.invalid'),
  ('22222222-2222-4222-8222-222222222222','engine@prm.invalid'),
@@ -39,13 +44,50 @@ SELECT set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222'
 INSERT INTO prm.contact_engine_state(contact_id,node_id,computed_at) VALUES (1,'person:synthetic-one',now());
 INSERT INTO prm.company_engine_state(company_id,node_id,computed_at) VALUES (1,'org:synthetic',now());
 INSERT INTO prm.relationships(source_contact_id,target_contact_id,edge_type,weight,source,computed_at) VALUES (1,2,'colleague',0.7,'approved_manual',now());
-INSERT INTO prm.computed_warm_paths(target_contact_id,path_rank,ordered_contact_ids,ordered_edge_types,hop_count,path_score,primary_connector_id,computed_at) VALUES (2,1,ARRAY[1,2]::bigint[],ARRAY['colleague'],1,0.7,2,now());
-INSERT INTO prm.pitch_atoms(id,slug,category,title,claim_summary,computed_at) VALUES ('44444444-4444-4444-8444-444444444444','synthetic','Commercial_Traction','Synthetic atom','Synthetic claim',now());
-INSERT INTO prm.computed_pitch_resonance(target_contact_id,pitch_atom_id,resonance_rank,category,hybrid_rrf_score,source_badge,source_uri,public_excerpt,computed_at) VALUES (2,'44444444-4444-4444-8444-444444444444',1,'Commercial_Traction',0.02,'public_source','https://example.invalid/public','Synthetic public excerpt',now());
+SET LOCAL statement_timeout='30s';
+INSERT INTO prm.pitch_atoms(id,slug,category,title,claim_summary,source_deck_sha256)
+VALUES ('44444444-4444-4444-8444-444444444444','synthetic','Commercial_Traction',
+        'Synthetic atom','Synthetic claim',repeat('d',64));
+SET LOCAL request.jwt.claim.sub='11111111-1111-4111-8111-111111111111';
+DO $$
+BEGIN
+  PERFORM prm.record_pitch_atom_approval_v1(id,content_sha256,source_deck_sha256,'approve',
+    'dddddddd-dddd-4ddd-8ddd-dddddddddddd') FROM prm.pitch_atoms;
+END $$;
+INSERT INTO prm.publication_authorizations(id,stream_key,actor_id,publisher_commit_sha,schema_commit_sha,
+  identity_manifest_sha256,cohort_manifest_sha256,approval_manifest_sha256,review_receipt_sha256,
+  evidence_permalink,ego_contact_id,target_ids,member_ids,approval_ids,max_database_bytes,max_revision)
+SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','phase3-v1','22222222-2222-4222-8222-222222222222',
+  repeat('a',40),repeat('b',40),repeat('1',64),repeat('2',64),repeat('3',64),repeat('4',64),
+  'https://github.com/madden-hq/sovereign-prm/blob/'||repeat('a',40)||'/proof.md',
+  1,ARRAY[2]::bigint[],ARRAY[1,2]::bigint[],ARRAY[id],99999999,20 FROM prm.pitch_atom_approval_events;
+SET LOCAL request.jwt.claim.sub='22222222-2222-4222-8222-222222222222';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  PERFORM prm.replace_intelligence_snapshot_v1(NULL,'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    jsonb_build_object('stream_key','phase3-v1','publisher_commit_sha',repeat('a',40),
+      'schema_commit_sha',repeat('b',40),'identity_manifest_sha256',repeat('1',64),
+      'cohort_manifest_sha256',repeat('2',64),'approval_manifest_sha256',repeat('3',64),
+      'ego_contact_id','1','source_at','2025-01-01T00:00:00.000000Z',
+      'targets','[{"target_contact_id":"2","path_count":1,"resonance_count":1}]'::jsonb),
+    '[{"target_contact_id":"2","path_rank":1,"ordered_contact_ids":["1","2"],
+       "ordered_edge_types":["colleague"],"path_score":"0.7"}]',
+    jsonb_build_array(jsonb_build_object('target_contact_id','2','pitch_atom_id',atom_id,
+      'resonance_rank',1,'category','Commercial_Traction','hybrid_rrf_score','0.02',
+      'source_badge','approved_deck','source_uri',NULL,'public_excerpt',NULL,
+      'evidence_blob_id',NULL,'content_sha256',content_sha256,'approval_event_id',id)))
+    FROM prm.pitch_atom_approval_events;
+END $$;
+RESET ROLE;
 INSERT INTO prm.dedupe_candidates(id,left_contact_id,right_contact_id,candidate_version,method,score,computed_at) VALUES ('55555555-5555-4555-8555-555555555555',1,2,1,'name_company_review',0.9,now());
 SELECT set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 INSERT INTO prm.dedupe_decisions(candidate_id,candidate_version,decision,idempotency_key) VALUES ('55555555-5555-4555-8555-555555555555',1,'reject','66666666-6666-4666-8666-666666666666');
-INSERT INTO prm.dismissed_paths(target_contact_id,path_signature) VALUES (2,jsonb_build_array(ARRAY[1,2],ARRAY['colleague'])::text);
+DO $$
+BEGIN
+  PERFORM prm.dismiss_path_v2(id,generation_id,NULL) FROM prm.computed_warm_paths;
+END $$;
 SELECT ok((SELECT count(*) FROM prm.companies) > 0, 'populated companies before denials');
 SELECT ok((SELECT count(*) FROM prm.contacts) > 0, 'populated contacts before denials');
 SELECT ok((SELECT count(*) FROM prm.contact_notes) > 0, 'populated contact_notes before denials');
@@ -70,6 +112,9 @@ SET LOCAL ROLE anon;
 SELECT ok(pg_temp.denied($q$SELECT * FROM prm.global_search('Synthetic',NULL,50)$q$),'anon cannot execute search RPC');
 SELECT ok(pg_temp.denied($q$SELECT prm.dismiss_path('99999999-9999-4999-8999-999999999999',NULL)$q$),'anon cannot execute dismissal RPC');
 SELECT ok(pg_temp.visible_rows('companies') <= 0, 'anon unrelated has zero accessible rows from companies');
+SELECT ok(pg_temp.visible_rows(rel) <= 0, 'anon unrelated denied '||rel)
+  FROM unnest(ARRAY['snapshot_generations','snapshot_targets','snapshot_head','publication_authorizations',
+      'pitch_atom_approval_events','pitch_atom_requests','computed_pitch_resonance_summary']) rel;
 SELECT ok(pg_temp.visible_rows('contacts') <= 0, 'anon unrelated has zero accessible rows from contacts');
 SELECT ok(pg_temp.visible_rows('contact_notes') <= 0, 'anon unrelated has zero accessible rows from contact_notes');
 SELECT ok(pg_temp.visible_rows('deals') <= 0, 'anon unrelated has zero accessible rows from deals');
@@ -99,6 +144,9 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','33333333-3333-4333-8333-333333333333',true);
 SET LOCAL ROLE authenticated;
 SELECT ok(pg_temp.visible_rows('companies') <= 0, 'authenticated unrelated has zero accessible rows from companies');
+SELECT ok(pg_temp.visible_rows(rel) <= 0, 'authenticated unrelated denied '||rel)
+  FROM unnest(ARRAY['snapshot_generations','snapshot_targets','snapshot_head','publication_authorizations',
+      'pitch_atom_approval_events','pitch_atom_requests','computed_pitch_resonance_summary']) rel;
 SELECT ok(pg_temp.visible_rows('contacts') <= 0, 'authenticated unrelated has zero accessible rows from contacts');
 SELECT ok(pg_temp.visible_rows('contact_notes') <= 0, 'authenticated unrelated has zero accessible rows from contact_notes');
 SELECT ok(pg_temp.visible_rows('deals') <= 0, 'authenticated unrelated has zero accessible rows from deals');
@@ -159,23 +207,23 @@ SELECT set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111'
 SET LOCAL ROLE authenticated;
 SELECT ok((SELECT count(*) FROM prm.global_search('Synthetic',NULL,50))>0,'Pat search positive through invoker RPC');
 SELECT lives_ok($q$SELECT prm.record_dedupe_decision('55555555-5555-4555-8555-555555555555',1,'reject',NULL,'66666666-6666-4666-8666-666666666666')$q$,'identical replay succeeds before stale-version check');
-SELECT lives_ok($q$SELECT prm.record_dedupe_decision('77777777-7777-4777-8777-777777777777',2,'accept','reviewed','88888888-8888-4888-8888-888888888888')$q$,'Pat records current decision via narrow RPC');
-SELECT lives_ok($q$SELECT prm.record_dedupe_decision('77777777-7777-4777-8777-777777777777',2,'accept','reviewed','88888888-8888-4888-8888-888888888888')$q$,'complete decision payload replays safely');
+SELECT lives_ok($q$SELECT prm.record_dedupe_decision_v2('77777777-7777-4777-8777-777777777777',2,'accept','reviewed','88888888-8888-4888-8888-888888888888',2)$q$,'Pat records current decision via narrow RPC');
+SELECT lives_ok($q$SELECT prm.record_dedupe_decision_v2('77777777-7777-4777-8777-777777777777',2,'accept','reviewed','88888888-8888-4888-8888-888888888888',2)$q$,'complete decision payload replays safely');
 SELECT is((SELECT count(*) FROM prm.dedupe_decisions),2::bigint,'replay creates no duplicate decision');
-SELECT ok(pg_temp.denied($q$SELECT prm.record_dedupe_decision('77777777-7777-4777-8777-777777777777',2,'accept','changed','88888888-8888-4888-8888-888888888888')$q$),'conflicting idempotency payload denied');
-SELECT ok(pg_temp.denied($q$SELECT prm.record_dedupe_decision('55555555-5555-4555-8555-555555555555',1,'accept',NULL,'99999999-9999-4999-8999-999999999999')$q$),'new stale-version decision rejected');
-SELECT lives_ok($q$SELECT prm.dismiss_path((SELECT id FROM prm.computed_warm_paths LIMIT 1),NULL)$q$,'server-derived stable dismissal replays');
+SELECT ok(pg_temp.denied($q$SELECT prm.record_dedupe_decision_v2('77777777-7777-4777-8777-777777777777',2,'accept','changed','88888888-8888-4888-8888-888888888888',2)$q$),'conflicting idempotency payload denied');
+SELECT ok(pg_temp.denied($q$SELECT prm.record_dedupe_decision_v2('55555555-5555-4555-8555-555555555555',1,'accept',NULL,'99999999-9999-4999-8999-999999999999',1)$q$),'new stale-version decision rejected');
+SELECT lives_ok($q$SELECT prm.dismiss_path_v2(path_id,generation_id,NULL) FROM prm.dismissed_paths$q$,'server-derived stable dismissal replays');
 SELECT is((SELECT count(*) FROM prm.dismissed_paths),1::bigint,'dismissal replay creates no duplicate');
-SELECT ok(pg_temp.denied($q$SELECT prm.dismiss_path((SELECT id FROM prm.computed_warm_paths LIMIT 1),'changed')$q$),'conflicting dismissal reason rejected');
+SELECT ok(pg_temp.denied($q$SELECT prm.dismiss_path_v2(path_id,generation_id,'changed') FROM prm.dismissed_paths$q$),'conflicting dismissal reason rejected');
 RESET ROLE;
-DELETE FROM prm.dedupe_decisions;
-DELETE FROM prm.dismissed_paths;
-DELETE FROM prm.trusted_identities;
+-- Retained receipts keep their actor FKs. Disable the Pat profile to prove
+-- that revocation takes effect even with populated data.
+UPDATE prm.sales SET disabled=true;
 SELECT set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*) FROM prm.contacts),0::bigint,'empty allowlist fails closed for prior Pat');
-SELECT is((SELECT count(*) FROM prm.contacts_summary),0::bigint,'empty allowlist view fails closed');
-SELECT ok(pg_temp.denied($q$INSERT INTO prm.companies(name) VALUES ('Denied')$q$),'empty allowlist denies writes');
+SELECT is((SELECT count(*) FROM prm.contacts),0::bigint,'disabled prior Pat fails closed');
+SELECT is((SELECT count(*) FROM prm.contacts_summary),0::bigint,'disabled profile view fails closed');
+SELECT ok(pg_temp.denied($q$INSERT INTO prm.companies(name) VALUES ('Denied')$q$),'disabled profile denies writes');
 RESET ROLE;
 SELECT is(prm_ci_proof.capture(),(SELECT snapshot FROM prm_ci_proof.before_migration),'public/Auth preservation remains true after authorization tests');
 SELECT * FROM finish();

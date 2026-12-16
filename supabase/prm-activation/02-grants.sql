@@ -41,7 +41,8 @@ BEGIN
         JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
         WHERE n.nspname = 'prm' AND c.relkind IN ('r', 'p', 'v', 'm')
     LOOP
-        IF pg_catalog.has_table_privilege('authenticated', relation.oid, 'SELECT') THEN
+        IF relation.relname <> 'publication_authorizations' AND
+           pg_catalog.has_table_privilege('authenticated', relation.oid, 'SELECT') THEN
             EXECUTE pg_catalog.format('GRANT SELECT ON TABLE %I.%I TO prm_pat',
                                       'prm', relation.relname);
         END IF;
@@ -86,11 +87,21 @@ BEGIN
           UPDATE (first_seen_at, last_seen_at, cadence_days, event_count, source_at, payload_sha256)
       ON prm.contact_activity_metadata TO prm_pat;
 
+    -- Phase 3 may be installed after restricted-role activation. Mirror only
+    -- Pat operation inputs, never publication or stored receipt writes.
+    IF to_regclass('prm.approval_input') IS NOT NULL THEN
+        GRANT INSERT(atom_id,content_sha256,source_deck_sha256,action,idempotency_key),
+          SELECT(receipt) ON prm.approval_input TO prm_pat;
+        GRANT INSERT(candidate_id,candidate_version,decision,note,idempotency_key,survivor_contact_id),
+          SELECT(receipt) ON prm.decision_input TO prm_pat;
+        GRANT INSERT(path_id,expected_generation_id,reason),SELECT(receipt) ON prm.dismissal_input TO prm_pat;
+    END IF;
+
     FOR function_entry IN
         SELECT p.oid
         FROM pg_catalog.pg_proc AS p
         JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
-        WHERE n.nspname = 'prm' AND p.prokind = 'f'
+        WHERE n.nspname = 'prm' AND p.prokind = 'f' AND p.proname <> 'replace_intelligence_snapshot_v1'
           AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
           AND pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
     LOOP
