@@ -23,6 +23,7 @@ import columnContract from "../../../../../docs/PRM-COLUMN-CONTRACT.json";
 import { config } from "../../root/config";
 import { getIsInitialized } from "./authProvider";
 import { searchDealCategories } from "./searchDealCategories";
+import { getOptionalConfiguration } from "./getOptionalConfiguration";
 import { getSupabaseClient } from "./supabase";
 
 const forbidden = (): never => {
@@ -260,10 +261,7 @@ const getDataProviderWithCustomMethods = () => {
       return forbidden();
     },
     async getConfiguration(): Promise<ConfigurationContextValue> {
-      const { data } = await baseDataProvider.getOne("configuration", {
-        id: 1,
-      });
-      return (data?.config as ConfigurationContextValue) ?? {};
+      return getOptionalConfiguration(baseDataProvider);
     },
     async updateConfiguration(
       _config: ConfigurationContextValue,

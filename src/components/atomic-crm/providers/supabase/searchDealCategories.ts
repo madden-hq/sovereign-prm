@@ -2,6 +2,7 @@ import type { DataProvider, GetListParams } from "ra-core";
 
 import { defaultDealCategories } from "../../root/defaultConfiguration";
 import type { LabeledValue } from "../../types";
+import { getOptionalConfiguration } from "./getOptionalConfiguration";
 
 /**
  * ilike can't search inside the categories array, so the search words are
@@ -14,9 +15,9 @@ export const searchDealCategories = async (
   dataProvider: DataProvider,
 ): Promise<GetListParams> => {
   if (!q) return params;
-  const { data } = await dataProvider.getOne("configuration", { id: 1 });
+  const config = await getOptionalConfiguration(dataProvider);
   const categories: LabeledValue[] =
-    data?.config?.dealCategories ?? defaultDealCategories;
+    config.dealCategories ?? defaultDealCategories;
   const words = q.toLowerCase().trim().split(/\s+/);
   const matches = categories.filter(({ value, label }) =>
     words.some(
