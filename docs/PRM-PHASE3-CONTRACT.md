@@ -81,10 +81,13 @@ Source keys identify a committed load; their existence never proves human approv
 | `event_count` | bigint > 0 |
 | `payload_sha256` | text, lowercase SHA-256 of reviewed load-only payload |
 
-PK `(contact_id, channel, observation_basis)`. Pat SELECT/INSERT; Pat may UPDATE
+PK `(contact_id, channel, observation_basis)`. Pat SELECT/INSERT. For this one-time Wave 1
+loader, Pat may UPDATE
 only observation values and payload hash for a separately reviewed full replacement
 of that key, with nondecreasing source_at. No additive event-count increment on
-retry and no automatic upsert. Identity/key columns immutable. Engine professional
+retry and no automatic upsert. Ongoing activity refresh is outside this one-time
+load contract and needs its own implementation route; this is not a standing
+per-refresh review requirement. Identity/key columns immutable. Engine professional
 SELECT only; no Engine writes. Professional classification is required for writes
 by either route, including Pat. Read filtering alone is insufficient. Unknown
 capabilities see zero rows; denied writes must error or affect zero rows as tested.
@@ -146,24 +149,38 @@ mutable activation pointer. Sealed generations/targets cannot change except the 
 above. Reject INSERT of children or target memberships into any sealed generation
 under the stream lock.
 
-A hash is byte identity, not review evidence. Add `prm.publication_authorizations`:
-immutable server `id uuid PK`, exact `request_sha256`, identity/cohort/approval
-manifest SHA-256s, source_at, stream_key, expected_generation_id (nullable),
-idempotency_key, intended trusted Engine actor UUID, and `review_receipt_sha256`
-plus its committed evidence permalink. A controlled Systems deployment records
-this row only from the independent exact-hash review bundle under the existing
-reviewed administrative path. Runtime Engine AND Pat identities have no
-INSERT/UPDATE/DELETE privilege or registration RPC; Engine can read the necessary
-value-free authorization. No new role/bypass is introduced. Add unique
-`authorization_id uuid FK` to snapshot_generations, and carry it in the request.
-The activation trigger checks every bound field against this record; hashes or
-local settings supplied solely by Engine cannot self-authorize publication. This
-is execution review evidence, not a new Pat approval step. Another generation
-requires another exact reviewed request; an identical retry uses its original
-idempotency key and authorization.
+A hash is byte identity, not review evidence. Add `prm.publication_authorizations`
+as a standing authorization for the reviewed publisher/schema code SHAs and exact
+identity/cohort/approval manifest SHA-256s. Its immutable fields are server
+`id uuid PK`, `publisher_commit_sha`, `schema_commit_sha`, those three manifest
+hashes, stream_key, intended trusted Engine actor UUID, `review_receipt_sha256`
+and its committed evidence permalink. A controlled Systems deployment registers
+this configuration from its independent review bundle under the existing reviewed
+administrative path. Runtime Engine and Pat identities cannot INSERT/UPDATE/DELETE
+authorizations or register their own review evidence; Engine can read the necessary
+value-free authorization. No new role/bypass is introduced. Add non-unique
+`authorization_id uuid FK` to snapshot_generations and carry it in each request.
+
+This record is reusable: after first activation and the existing walkthrough/supply
+gates are satisfied, routine 05:15 and --now generations under unchanged reviewed
+code/manifests publish automatically. The authorization does NOT bind a generation's
+payload hash, source_at, expected predecessor or idempotency key; those vary per run
+and are recorded in the generation receipt. No new Reviewer verdict, Systems admin
+insert or Pat approval is required for each routine generation. DB triggers still
+enforce CAS, freshness, exact cohort scope, professional members, approved immutable
+atom content and complete paired results. Installation proof establishes the reviewed
+code SHAs; caller-provided version labels alone do not attest the running binary.
+
+The head trigger checks the request's authorization ID, code version labels and
+manifest hashes against the registered configuration, including for raw DML.
+First activation, code changes, identity/cohort/approval manifest changes and Wave 1
+or bulk SQL retain their applicable exact-SHA/exact-hash review paths. Changed
+configuration requires a new reviewed standing authorization; changed routine
+results alone do not. Per-run idempotency remains scoped to the exact request,
+so an identical retry returns its own original receipt without reactivation.
 
 `prm.replace_intelligence_snapshot_v1(expected_generation_id uuid NULL,
-idempotency_key uuid, manifest jsonb, paths jsonb, resonance jsonb)` returns one
+idempotency_key uuid, authorization_id uuid, manifest jsonb, paths jsonb, resonance jsonb)` returns one
 server receipt containing generation UUID/revision, exact payload/manifest hashes,
 counts and activation timestamp. JSON is a strictly validated transport, never
 stored as arbitrary metadata. Reject unknown keys, oversized arrays and noncanonical
@@ -175,7 +192,7 @@ approval manifests, source timestamp, stream and expected predecessor.
 
 Transaction protocol:
 
-1. Require trusted restricted Engine, READ COMMITTED, approved manifest versions
+1. Require trusted restricted Engine, READ COMMITTED, matching standing authorization
    and explicit full target scope. Acquire one transaction advisory lock for the
    stream, including first publication; all head/child mutations use this lock.
 2. Look up idempotency key BEFORE predecessor freshness. Identical caller/stream/
@@ -197,7 +214,8 @@ Retirement means old generations cease to be active, with all rows retained.
 An explicit empty new generation retires all old results; no stale-row fallback.
 Targets intentionally removed require a newly reviewed cohort manifest and disappear
 only at the atomic switch. Reactivating an old generation is forbidden: a rollback
-is a reviewed new generation with its own receipt, not a pointer rewind.
+is a new generation with its own receipt under the standing authorization (or a
+new reviewed configuration when code/manifests change), not a pointer rewind.
 
 Replace `computed_warm_paths_summary` and direct computed-table read policies with
 active-generation semantics; add equivalent resonance read routing. Every active
@@ -217,6 +235,17 @@ reclassification under the existing guard. Extend scans to all new metadata, tar
 approval/identity references as appropriate; retirement does not remove references.
 Any future archival/reclassification workflow requires a separate design, not deletes.
 
+Retention is subject to the existing <100 MB database exit budget, not an assumption
+of infinite cloud history. Before activation, measure row/index/receipt size with
+the full cohort and forecast nightly growth; record a finite retention horizon
+within that budget and the existing 300 MB alarm. Librarian owns a reviewed Engine
+archive/durable-receipt custody path before cloud compaction can be implemented;
+this document grants no delete. Until that lifecycle is implemented, retained
+generations are bounded by the measured <100 MB budget, report capacity runway
+and stop before violating it. Preserve the active generation and replay receipts.
+G2/G4 acceptance includes measured storage growth and capacity-limit rollback;
+retention implementation remains a required follow-up, not a claimed solution here.
+
 ## 3. Semantic edges, ego and cohort identities
 
 Do not add or emit an `ego` edge type. It is a node role, not E2 relationship evidence.
@@ -230,7 +259,11 @@ Semantic evidence references stay local/opaque; add no message content to cloud.
 
 Librarian produces a private versioned identity manifest with exact reviewed
 `node_id -> contact_id` decimal-string bigint bindings, source identity evidence
-hash, classification verification timestamp and target-state fingerprint. No
+hash, classification admission timestamp and identity-admission fingerprint. The
+fingerprint covers node/contact binding, professional classification and any
+selected firm/representative binding; ordinary notes, tier, CRM edit clocks and
+deal stages are excluded. Current classification is rechecked per publication,
+without changing the admission manifest timestamp/hash on every run. No
 positional IDs, display-name joins, org/person substitutions or bigint creation
 by publisher. Every path member maps bijectively within the path to an existing
 professional contact; no loops, missing IDs, duplicated aliases or personal members.
@@ -276,6 +309,9 @@ and serialized per-atom `revision bigint`. No notes/free-form evidence field.
 Pat-only `prm.record_pitch_atom_approval_v1(atom_id, content_sha256,
 source_deck_sha256, action, idempotency_key)` verifies current immutable content and
 records authenticated actor/time; Engine may read but cannot approve or revoke.
+An approve when the latest event already approves identical content/deck returns
+that existing event without appending another, even with a fresh request key; keep
+a request-key receipt binding to that event and reject conflicting key reuse.
 No backfill from mere table presence. A staged draft or issue comment from an agent
 cannot substitute for a Pat event. Pat approval reviews the exact displayed bounded
 claim/proofs and their eligibility to leave Engine.
@@ -352,7 +388,7 @@ over 10 minutes uses pod-launch, one writer per repo and two pre-build critics.
 | --- | --- | --- |
 | 1 / Systems | `sovereign-prm/supabase/prm-migrations/20261216000000_prm_wave1_metadata.sql` (new); extend classification guard; `supabase/prm-tests/wave1_metadata.test.sql` | M1-M4 below; catalog ACL/RLS assertions and no CRM-field writes |
 | 2 / Librarian | `golden-harness/scripts/prm_wave1_sql.py`, `scripts/tests/test_prm_wave1_sql.py`, `docs/PRM-WAVE1-STAGING.md` | load-only projection, personal metadata omission, replay/baseline tests; source/projected/binding/SQL hashes; no real identity implied |
-| 3 / Systems | `sovereign-prm/supabase/prm-migrations/20261216000001_prm_snapshot_contract.sql` (new); computed tables/summary read policies; `supabase/prm-tests/snapshot.test.sql` | G1-G6 and I1; real two-session races; legacy retained-row proof |
+| 3 / Systems | `sovereign-prm/supabase/prm-migrations/20261216000001_prm_snapshot_contract.sql` (new); computed tables/summary read policies; `supabase/prm-tests/snapshot.test.sql` | G1-G7 and I1; real two-session races; legacy retained-row proof |
 | 4 / Systems | `sovereign-prm/supabase/prm-migrations/20261216000002_prm_approval_decisions.sql` (new); `supabase/prm-tests/approval_decisions.test.sql` | A1-A3, D1-D4; current decision pair serialization preserved |
 | 5 / Librarian | new `golden-harness/bin/prm-publish`, `bin/prm-pull`, `scripts/tests/test_prm_publish.py`, `scripts/tests/test_prm_pull.py`; existing `bin/network-graph` / `bin/network-seeker` exact-path reader | I1-I3, D2-D4, hand-computed paths, privacy egress and deterministic hash vectors; no daemon change |
 
@@ -380,11 +416,12 @@ in CI). No cloud SQL rehearsal is authorized here.
 | G4 | Two publishers same predecessor yield one winner; stale CAS fails; lost-response retry after G2 returns the byte-equivalent original G1 receipt without reactivation; changed payload with same key fails |
 | G5 | Paired read pins one generation through concurrent activation; all target reads agree; no mixed G1 paths/G2 resonance; sorted locks and bounded waits verified |
 | G6 | Raw DML cannot seal/activate incomplete, invalid or old generations; Engine cannot self-register a manifest authorization; post-seal child/target INSERT denied; direct update spoofing actor/time/hash/stream/revision denied; effective invoker roles cannot bypass RLS |
+| G7 | Two routine generations with different payloads/source_at/predecessors/keys reuse one standing authorization automatically; no per-generation registration/review; changed code or identity/cohort/approval hashes reject until reviewed configuration registration; first activation gates still apply |
 | I1 | Wrong/missing ego, personal/missing member, loop, unsupported type, channel->semantic guess, organization-as-contact and unsafe bigint reject; each admitted hop has evidenced E2 type |
 | I2 | Same count/different 189 membership rejects; org-only/unresolved/shared identities defer; duplicate aliases do not inflate target count; representative/hash drift rejects |
 | I3 | Hand-computed 4-node path scores, pruning/symmetry/3-hop/top-5, exact first-hop mapping, target ordering and category top-3 reproducible; no second decay model |
 | A1 | Table-only/local drafts cannot publish; content/deck change invalidates approval; Engine cannot approve; all badges require exact approved atom hash |
-| A2 | Publication-vs-revoke serializes; revocation hides only affected resonance immediately; no old-version fallback; repeat approve/revoke idempotency compares all fields; reapproval needs a new generation and cannot resurrect old-event resonance |
+| A2 | Publication-vs-revoke serializes; revocation hides only affected resonance immediately; no old-version fallback; repeat approve of identical approved content returns the same event and preserves visibility; repeat approve/revoke idempotency compares all fields; approve after revoke needs a new generation and cannot resurrect old-event resonance |
 | A3 | Private claims/proofs/URI queries/body-like fields fail egress; public HTTPS alone insufficient; private pointer never carries excerpt; canonical content hash vectors agree |
 | D1 | Survivor left/right both work; absent/outside survivor and reject-with-survivor fail; same key/different survivor fails; newer candidate race rejects stale first use while exact historical retry succeeds |
 | D2 | Pull alias direction explicit; legacy accept without direction quarantines; conflicting approved alias/cycle/missing mapping does not overwrite; crash/retry makes one atomic local change |
@@ -396,7 +433,8 @@ GitHub CI and exact-SHA opposite-family Reviewer PASS. OpenAI author routes to
 Reviewer Claude `49222b6e-6912-4f63-83a1-06432ee04619`. Changed SHA requires delta
 review; never interpret a design PASS as payload/SQL execution approval.
 
-Before any actual SQL rehearsal/COMMIT, Librarian and Systems assemble one reviewed
+Before any schema/loader SQL rehearsal/COMMIT, first publisher activation, or
+reviewed configuration change, Librarian and Systems assemble one reviewed
 execution bundle: merged schema/loader/publisher SHAs; exact migration, source,
 load-only, identity/cohort/approval manifests and rendered SQL SHA-256s; restricted
 runtime identity/ACL catalog proof; retained-state counts/digests; target-state
@@ -404,7 +442,9 @@ fingerprint; rollback/reconciliation procedure; independent exact-hash verdict.
 Rehash immediately before use. Rehearsal exit 0, no SQL errors and unchanged retained
 state precede separately reviewed COMMIT. Only successful COMMIT plus read-only
 mapping/count/retention readback is an execution receipt. Unknown outcome reconciles
-by immutable source keys/generation receipt; no automatic retry.
+by immutable source keys/generation receipt; no blind retry. This exact-SQL bundle
+is not required for every routine publisher RPC: unchanged authorized configurations
+use automatic database-enforced generation transactions and retain their receipts.
 
 Bulk 763/189 import and 05:15 publishing remain HOLD until Shogun records Pat's
 walkthrough signoff; SYSA-573 supply gate remains open. No approval is inferred from
