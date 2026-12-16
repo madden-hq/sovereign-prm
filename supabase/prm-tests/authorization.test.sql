@@ -4,7 +4,7 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path = pg_catalog, extensions;
 SELECT no_plan();
 SELECT is(prm_ci_proof.capture(), (SELECT snapshot FROM prm_ci_proof.before_migration), 'unrelated public definitions/grants/data and Auth triggers preserved');
-SELECT is((SELECT count(*)::integer FROM pg_tables WHERE schemaname='prm'), 19, 'all 19 contract tables exist');
+SELECT is((SELECT count(*)::integer FROM pg_tables WHERE schemaname='prm'), 21, 'all 21 contract tables exist');
 SELECT ok(NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='prm' AND NOT(r.rolsuper OR r.rolbypassrls)), 'controlled BYPASSRLS migration owner');
 CREATE FUNCTION pg_temp.visible_rows(rel text) RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE n bigint;

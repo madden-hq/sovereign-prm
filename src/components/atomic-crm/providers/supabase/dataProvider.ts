@@ -50,6 +50,8 @@ const patPayload = (
   if (
     !table ||
     table.writer !== "pat" ||
+    resource === "contact_source_keys" ||
+    resource === "contact_activity_metadata" ||
     resource === "dedupe_decisions" ||
     resource === "dismissed_paths"
   ) {

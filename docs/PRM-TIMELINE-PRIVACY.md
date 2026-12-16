@@ -29,3 +29,13 @@ must not copy private source text into contact backgrounds or notes. Librarian
 owns the approved curated contact starter slice; full bulk import remains held.
 The current application must show an honest empty last-touch history until a
 reviewed metadata feed exists.
+
+## Wave 1 aggregates
+
+The [Phase 3 contract](PRM-PHASE3-CONTRACT.md) separately defines
+`contact_activity_metadata` for professional contacts. It stores a single
+aggregate per contact, channel and observation basis. The Wave 1 catalog test
+pins the nine columns and the migration constrains both text categories and
+the payload digest. Header and roster observations cannot set cadence.
+Family and friend rows may have opaque contact keys but no activity.
+The aggregate does not populate a user-facing timeline.

@@ -1,7 +1,7 @@
 # PRM column design contract
 
 [PRM-COLUMN-CONTRACT.json](PRM-COLUMN-CONTRACT.json) is the authoritative
-19-table, 155-column design inventory for SYSA-601 (parent SYSA-561 Plan revision5).
+21-table, 167-column design inventory including the SYSA-798 Wave 1 extension.
 It is a design contract, not implemented, and pending independent repository review.
 The JSON defines column types, nullability, defaults, insert/update ownership,
 constraints, views, RPC contracts, omissions, and deferred work.
@@ -30,4 +30,9 @@ included in this increment.
 The proposed [Phase 3 successor contract](PRM-PHASE3-CONTRACT.md) specifies
 Wave 1 metadata/source-key policies, atomic snapshot generations, exact identities,
 Pitch Atom approval evidence and decision pull semantics (SYSA-758). It remains
-unimplemented and does not activate SQL, imports or publishing.
+pending beyond the two Wave 1 tables. The [Wave 1 migration](../supabase/prm-migrations/20261216000000_prm_wave1_metadata.sql)
+adds immutable contact keys and professional activity. The generic browser provider
+cannot write either table. The migration handles an existing restricted role.
+Fresh installations apply the normal activation fragments after migrations.
+Never replay the activation fragments on a running installation. Deployment and
+import each require the execution evidence specified in the Phase 3 contract.
