@@ -32,7 +32,7 @@ ACTIVITY = """INSERT INTO prm.contact_activity_metadata VALUES
 CHANGE = "UPDATE prm.contacts SET classification='friend' WHERE id={};"
 
 
-def run_case(directory, active):
+def run_case(directory, active, after_fixture=None):
     # Ignore inherited connection settings. Only this private Unix socket is used.
     env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "HOME": str(directory)}
     data = directory / "db"
@@ -93,6 +93,8 @@ def run_case(directory, active):
         tests = (ROOT / "prm-tests/wave1_metadata.test.sql").read_text()
         body = tests[tests.index("INSERT INTO auth.users"):tests.index("SELECT pass(")]
         sql("BEGIN READ WRITE;\n" + body + "COMMIT;")
+        if after_fixture is not None:
+            return after_fixture(sql, client, env, SESSION, body)
         sql(SESSION + """
           INSERT INTO prm.contacts(first_name,classification)
             VALUES ('Lock A','professional'),('Lock B','professional');
