@@ -1,0 +1,167 @@
+-- Proposal only. No registration. Review these private input digests separately.
+-- Provenance @PROVENANCE@
+-- Professional projection @PROJECTION@
+-- Committed source mapping @READBACK@
+BEGIN;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE prm.dedupe_candidates, prm.trusted_identities IN ACCESS EXCLUSIVE MODE;
+DO $preflight$
+BEGIN
+  IF @EXPIRY@ OR current_setting('transaction_read_only') <> 'off'
+     OR (SELECT count(*) FROM auth.users u
+         WHERE encode(sha256(convert_to(u.id::text,'UTF8')),'hex')='@ACTOR@'
+           AND u.role='authenticated' AND u.deleted_at IS NULL
+           AND (u.banned_until IS NULL OR u.banned_until < now())) <> 1
+     OR NOT EXISTS (SELECT FROM pg_constraint
+       WHERE conrelid='prm.trusted_identities'::regclass AND contype='c'
+         AND convalidated AND conname='trusted_identities_capability_check'
+         AND pg_get_expr(conbin,conrelid)=$expr$(capability = ANY (ARRAY['pat'::text, 'engine'::text]))$expr$)
+     OR EXISTS (SELECT FROM prm.sales s
+       WHERE encode(sha256(convert_to(s.user_id::text,'UTF8')),'hex')='@ACTOR@')
+     OR EXISTS (SELECT FROM prm.trusted_identities i
+       WHERE encode(sha256(convert_to(i.user_id::text,'UTF8')),'hex')='@ACTOR@')
+     OR EXISTS (SELECT FROM pg_class WHERE oid IN ('prm.trusted_identities'::regclass,
+           'prm.contacts'::regclass,'prm.contact_source_keys'::regclass,
+           'prm.dedupe_candidates'::regclass) AND NOT (relrowsecurity AND relforcerowsecurity))
+     OR NOT EXISTS (SELECT FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+         WHERE p.oid='prm.current_capability()'::regprocedure AND r.rolname=current_user
+           AND p.prosecdef AND p.provolatile='s'
+           AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='@RESOLVER_HASH@')
+     OR NOT EXISTS (SELECT FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+         JOIN pg_trigger t ON t.tgfoid=p.oid
+         WHERE p.oid='prm.guard_engine_contacts()'::regprocedure AND r.rolname=current_user
+           AND p.prosecdef AND p.provolatile='v'
+           AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='@GUARD_HASH@'
+           AND t.tgrelid='prm.dedupe_candidates'::regclass AND t.tgtype=23
+           AND t.tgenabled IN ('O','A') AND t.tgname='dedupe_candidates_professional_guard')
+     OR NOT EXISTS (SELECT FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
+         JOIN pg_trigger t ON t.tgfoid=p.oid
+         WHERE p.oid='prm.lock_candidate_pair()'::regprocedure AND r.rolname=current_user
+           AND p.prosecdef AND p.provolatile='v'
+           AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='@LOCK_HASH@'
+           AND t.tgrelid='prm.dedupe_candidates'::regclass AND t.tgtype=7
+           AND t.tgenabled IN ('O','A') AND t.tgname='dedupe_candidates_pair_lock')
+     OR NOT EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated'
+            AND NOT (rolsuper OR rolbypassrls OR rolcanlogin OR rolcreatedb OR rolcreaterole OR rolreplication))
+     OR has_any_column_privilege('authenticated','prm.trusted_identities','INSERT,UPDATE')
+     OR has_table_privilege('authenticated','prm.trusted_identities','DELETE,TRUNCATE') THEN
+    RAISE EXCEPTION 'Unexpected provisioning baseline';
+  END IF;
+END;
+$preflight$;
+
+-- Atomic expansion of allowed values. Existing mappings and ACLs are unchanged.
+ALTER TABLE prm.trusted_identities
+  DROP CONSTRAINT trusted_identities_capability_check,
+  ADD CONSTRAINT trusted_identities_capability_check CHECK
+    ((capability IN ('pat','engine')
+       AND encode(sha256(convert_to(user_id::text,'UTF8')),'hex') <> '@ACTOR@') OR
+      (capability IN ('wave1_rehearse','wave1_commit','wave1_closed')
+       AND encode(sha256(convert_to(user_id::text,'UTF8')),'hex')='@ACTOR@'));
+
+@RESOLVER@
+@GUARD@
+@LOCK@
+
+CREATE POLICY wave1_exact_pairs ON prm.dedupe_candidates FOR INSERT TO authenticated
+  WITH CHECK (prm.current_capability() IN ('wave1_rehearse','wave1_commit'));
+
+-- The row guard binds each approved UUID to every field and both source mappings.
+-- A primary key prohibits duplicate IDs. The transition count requires the full set.
+CREATE FUNCTION prm.wave1_complete_set() RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = pg_catalog
+AS $set$
+DECLARE
+  cap text := prm.current_capability();
+BEGIN
+  IF cap IN ('wave1_rehearse','wave1_commit') THEN
+    IF current_user <> 'authenticated' OR @EXPIRY@
+       OR (SELECT count(*) FROM inserted_pairs) <> @COUNT@
+       OR NOT EXISTS (SELECT FROM pg_settings WHERE name='statement_timeout'
+                       AND setting::bigint BETWEEN 1 AND 30000)
+       OR NOT EXISTS (SELECT FROM pg_settings WHERE name='lock_timeout'
+                       AND setting::bigint BETWEEN 1 AND 5000)
+       OR EXISTS (SELECT FROM pg_class WHERE oid IN ('prm.trusted_identities'::regclass,
+           'prm.contacts'::regclass,'prm.contact_source_keys'::regclass,
+           'prm.dedupe_candidates'::regclass) AND NOT (relrowsecurity AND relforcerowsecurity)) THEN
+      RAISE EXCEPTION 'Pair window or set refused';
+    END IF;
+    IF cap='wave1_rehearse' THEN
+      RAISE EXCEPTION 'Full rehearsal rolled back' USING ERRCODE='W1803';
+    END IF;
+  END IF;
+  RETURN NULL;
+END;
+$set$;
+REVOKE ALL ON FUNCTION prm.wave1_complete_set() FROM PUBLIC, anon, authenticated, service_role, prm_pat;
+CREATE TRIGGER wave1_complete_set AFTER INSERT ON prm.dedupe_candidates
+  REFERENCING NEW TABLE AS inserted_pairs FOR EACH STATEMENT
+  EXECUTE FUNCTION prm.wave1_complete_set();
+
+CREATE FUNCTION prm.wave1_exact_pairs(rows_in text) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER
+SET search_path = pg_catalog SET lock_timeout = '5s'
+AS $rpc$
+DECLARE
+  cap text := prm.current_capability();
+  n integer;
+BEGIN
+  IF current_user <> 'authenticated' OR cap IS NULL OR cap NOT IN ('wave1_rehearse','wave1_commit')
+     OR @EXPIRY@ OR current_setting('transaction_read_only') <> 'off'
+     OR current_setting('transaction_isolation') <> 'read committed'
+     OR octet_length(rows_in) > 65536
+     OR encode(sha256(convert_to(rows_in,'UTF8')),'hex') IS DISTINCT FROM '@BODY@'
+     OR NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='prm.dedupe_candidates'::regclass
+         AND tgfoid='prm.wave1_complete_set()'::regprocedure AND tgtype=4 AND tgenabled IN ('O','A')) THEN
+    RAISE EXCEPTION 'Pair admission refused';
+  END IF;
+  PERFORM pg_advisory_xact_lock(574,1);
+  BEGIN
+    INSERT INTO prm.dedupe_candidates
+      (id,left_contact_id,right_contact_id,candidate_version,method,score,computed_at)
+    SELECT (v->>0)::uuid,(v->>1)::bigint,(v->>2)::bigint,(v->>3)::integer,
+           v->>4,(v->>5)::numeric,(v->>6)::timestamptz
+      FROM jsonb_array_elements(rows_in::jsonb) t(v)
+     ORDER BY (v->>1)::bigint,(v->>2)::bigint;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF cap <> 'wave1_commit' OR n <> @COUNT@ OR @EXPIRY@ THEN
+      RAISE EXCEPTION 'Pair outcome refused';
+    END IF;
+    RETURN n;
+  EXCEPTION
+    WHEN SQLSTATE 'W1803' THEN
+      IF cap <> 'wave1_rehearse' THEN RAISE; END IF;
+      RETURN -@COUNT@;
+    WHEN unique_violation THEN RAISE EXCEPTION 'Pair conflict, reconcile';
+    WHEN OTHERS THEN RAISE EXCEPTION 'Pair validation failed';
+  END;
+END;
+$rpc$;
+REVOKE ALL ON FUNCTION prm.wave1_exact_pairs(text) FROM PUBLIC, anon, service_role, authenticated, prm_pat;
+GRANT EXECUTE ON FUNCTION prm.wave1_exact_pairs(text) TO authenticated;
+DO $acl$
+BEGIN
+  IF EXISTS (SELECT FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+      WHERE p.oid IN ('prm.wave1_exact_pairs(text)'::regprocedure,
+                      'prm.wave1_complete_set()'::regprocedure)
+        AND a.grantee <> p.proowner AND NOT
+        (p.oid='prm.wave1_exact_pairs(text)'::regprocedure AND a.grantee='authenticated'::regrole)) THEN
+    RAISE EXCEPTION 'Unexpected default execution privileges';
+  END IF;
+END;
+$acl$;
+COMMIT;
+-- CLOSURE
+BEGIN;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE prm.dedupe_candidates, prm.trusted_identities IN ACCESS EXCLUSIVE MODE;
+ALTER POLICY wave1_exact_pairs ON prm.dedupe_candidates WITH CHECK (false);
+REVOKE EXECUTE ON FUNCTION prm.wave1_exact_pairs(text) FROM authenticated;
+UPDATE prm.trusted_identities i SET capability='wave1_closed'
+ WHERE capability IN ('wave1_rehearse','wave1_commit')
+   AND encode(sha256(convert_to(i.user_id::text,'UTF8')),'hex')='@ACTOR@';
+COMMIT;
